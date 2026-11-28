@@ -32,7 +32,7 @@
   </header>
   <section class="grid" aria-label="Project metrics">
     <article class="card"><div class="label">CI pipeline</div><div class="value" id="ci-status">Loading…</div><div class="hint" id="ci-detail">Checking latest workflow run</div></article>
-    <article class="card"><div class="label">Automated regression tests</div><div class="value">12</div><div class="hint">7 OCR + 3 PDF export + 2 editable project file checks</div></article>
+    <article class="card"><div class="label">Automated regression tests</div><div class="value">15</div><div class="hint">9 OCR + 3 PDF export + 3 editable project file checks</div></article>
     <article class="card"><div class="label">Runtime GUI validation</div><div class="value">Pending</div><div class="hint">Windows desktop interaction tests remain</div></article>
     <article class="card"><div class="label">Default branch</div><div class="value">main</div><div class="hint">Public GitHub repository</div></article>
   </section>
@@ -40,11 +40,11 @@
     <div class="row"><span>Image and PDF opening</span><span class="status ok">Implemented · runtime pending</span></div>
     <div class="row"><span>PDF page navigation and per-page edit retention</span><span class="status ok">Implemented · runtime pending</span></div>
     <div class="row"><span>Annotations, text overlays and whiteout</span><span class="status ok">Implemented · runtime pending</span></div>
-    <div class="row"><span>Structured OCR and sampled-colour text replacement</span><span class="status ok">Implemented · CI passed</span></div>
+    <div class="row"><span>Structured OCR, OpenCV inpainting and editable replacement layers</span><span class="status warn">Implemented · CI validation pending</span></div>
     <div class="row"><span>Undo / redo, crop, rotate and flip</span><span class="status warn">Implemented · regression testing pending</span></div>
     <div class="row"><span>Multi-page PDF export with original page dimensions</span><span class="status ok">Implemented · CI passed</span></div>\n    <div class="row"><span>Editable .pfx project save/open with overlay restoration</span><span class="status ok">Implemented · CI passed</span></div>
     
-    <div class="row"><span>AI inpainting and automatic font matching</span><span class="status bad">Roadmap</span></div>
+    <div class="row"><span>Semantic AI inpainting and automatic font matching</span><span class="status bad">Roadmap</span></div>
   </div></section>
   <section class="section"><h2>Latest repository activity</h2><div class="card"><div class="label">Latest commit</div><div id="commit-title" class="value" style="font-size:18px">Loading…</div><div id="commit-meta" class="hint">Reading public GitHub metadata</div></div></section>
   <section class="section"><div class="note"><strong>Validation note:</strong> A successful CI run checks dependency installation, Python compilation, module imports, OCR, PDF export and editable project serialization tests. It does not prove that the Windows GUI, Tesseract installation, PDF rendering or export workflow works end-to-end.</div></section>
