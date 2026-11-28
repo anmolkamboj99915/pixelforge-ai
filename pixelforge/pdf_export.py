@@ -34,7 +34,7 @@ def export_pdf_with_overrides(source_path, output_path, page_overrides: Mapping[
 
                 page_rect = source_page.rect
                 output_page = output.new_page(width=page_rect.width, height=page_rect.height)
-                output_page.insert_image(output_page.rect, stream=image_bytes)
+                output_page.insert_image(output_page.rect, stream=image_bytes, keep_proportion=False)
 
             output.save(str(output_path), garbage=4, deflate=True)
         finally:
