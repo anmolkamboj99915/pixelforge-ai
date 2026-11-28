@@ -1,5 +1,7 @@
 # PixelForge Studio
 
+[Open the live project dashboard](https://github.com/anmolkamboj99915/pixelforge-ai/blob/main/docs/dashboard.html) · [View CI checks](https://github.com/anmolkamboj99915/pixelforge-ai/actions)
+
 A local-first Windows desktop starter for image and PDF annotation/editing, built with Python and PySide6.
 
 ## Included
