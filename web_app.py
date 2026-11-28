@@ -16,6 +16,10 @@ ALLOWED_IMAGES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 app = FastAPI(title="PixelForge Studio Web", version="1.0.0")
 app.mount("/assets", StaticFiles(directory=str(WEB_DIR)), name="assets")
 
+@app.head("/")
+async def home_head():
+    return Response(status_code=200)
+
 @app.get("/")
 async def home():
     return FileResponse(WEB_DIR / "index.html")
