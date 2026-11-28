@@ -198,6 +198,8 @@ class MainWindow(QMainWindow):
             self.scene.addItem(item)
             if isinstance(item, QGraphicsTextItem):
                 label = "Text: " + item.toPlainText()[:24]
+            elif isinstance(item, QGraphicsPixmapItem):
+                label = "Reconstructed image patch"
             elif isinstance(item, QGraphicsPathItem):
                 label = "Brush / Eraser path"
             elif isinstance(item, QGraphicsEllipseItem):
