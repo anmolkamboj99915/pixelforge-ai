@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QColorDialog, QLabel, QVBoxLayout, QWidget, QPushButton,
     QHBoxLayout, QGraphicsItem, QDialog
 )
-from .ocr_tools import extract_ocr_results
+from .ocr_tools import estimate_text_style, extract_ocr_results
 from .pdf_export import export_pdf_with_overrides
 from .project_file import load_project, save_project as write_project
 
@@ -373,11 +373,14 @@ class MainWindow(QMainWindow):
             layout.addWidget(results)
             buttons = QHBoxLayout()
             add_button = QPushButton("Insert selected text layer")
+            replace_button = QPushButton("Replace original text")
             close_button = QPushButton("Close")
             buttons.addWidget(add_button)
+            buttons.addWidget(replace_button)
             buttons.addWidget(close_button)
             layout.addLayout(buttons)
             add_button.clicked.connect(lambda: self.add_ocr_selection(results.currentItem(), dialog))
+            replace_button.clicked.connect(lambda: self.replace_ocr_selection(results.currentItem(), dialog))
             close_button.clicked.connect(dialog.accept)
             dialog.exec()
         except Exception as exc:
@@ -399,6 +402,52 @@ class MainWindow(QMainWindow):
         item.setTextInteractionFlags(Qt.TextEditorInteraction)
         self.scene.addItem(item)
         self.register_layer(item, f"OCR {result['type']}: " + text[:24])
+        dialog.accept()
+    def replace_ocr_selection(self, row, dialog):
+        if row is None:
+            return
+        if self.current_path is None:
+            QMessageBox.information(self, "Replace OCR text", "The original image or PDF source is required.")
+            return
+        result = row.data(Qt.UserRole)
+        x, y, width, height = result["bbox"]
+        replacement, ok = QInputDialog.getMultiLineText(
+            self, "Replace detected text", "Replacement text:", result["text"]
+        )
+        if not ok or not replacement:
+            return
+        try:
+            style = estimate_text_style(
+                self.current_path, result["bbox"], page_index=self.pdf_page_index
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Text replacement unavailable", str(exc))
+            return
+
+        self.push_undo()
+        background = QColor(style["background_color"])
+        whiteout = QGraphicsRectItem(float(x), float(y), float(width), float(height))
+        whiteout.setPen(Qt.NoPen)
+        whiteout.setBrush(background)
+        whiteout.setZValue(900)
+        self.scene.addItem(whiteout)
+        self.register_layer(whiteout, "OCR replacement background")
+
+        text_item = QGraphicsTextItem(replacement)
+        text_item.setDefaultTextColor(QColor(style["text_color"]))
+        font = QFont("Arial")
+        font.setPixelSize(max(6, min(240, int(style["font_size"]))))
+        text_item.setFont(font)
+        text_item.setTextWidth(max(1.0, float(width)))
+        text_item.setPos(float(x), float(y))
+        text_item.setZValue(901)
+        text_item.setTextInteractionFlags(Qt.TextEditorInteraction)
+        self.scene.addItem(text_item)
+        self.register_layer(text_item, "Replacement: " + replacement[:24])
+        self.statusBar().showMessage(
+            "Original OCR area covered; replacement added as editable text. "
+            "Review alignment and font size before export."
+        )
         dialog.accept()
     def render_scene(self):
         if not self.base_item:
