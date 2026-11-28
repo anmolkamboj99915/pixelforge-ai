@@ -101,7 +101,7 @@ async def run_ocr(file: UploadFile=File(...), min_confidence: int=Form(20), lang
     try:
         with os.fdopen(fd,"wb") as target: image.save(target,format="PNG")
         results=extract_ocr_results(path,min_confidence=min_confidence,lang=lang)
-        return {"results":results,"count":len(results),"word_count":sum(x["type"]=="word" for x in results),"line_count":sum(x["type"]=="line" for x in results),"paragraph_count":sum(x["type"]=="paragraph" for x in results),"passes":["grayscale","contrast","adaptive-threshold"],"languages":(["eng","hin"] if lang=="eng+hin" else [lang])}
+        return {"results":results,"count":len(results),"word_count":sum(x["type"]=="word" for x in results),"line_count":sum(x["type"]=="line" for x in results),"paragraph_count":sum(x["type"]=="paragraph" for x in results),"passes":["full-page-grayscale","full-page-contrast","full-page-adaptive-threshold","overlapping-region-ocr"],"languages":(["eng","hin","eng+hin"] if lang=="eng+hin" else [lang])}
     except Exception as exc: raise HTTPException(500,f"OCR failed: {exc}") from exc
     finally:
         try: os.unlink(path)
