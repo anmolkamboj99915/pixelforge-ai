@@ -188,6 +188,12 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(sum(item["type"] == "line" for item in results), 1)
         self.assertEqual(sum(item["type"] == "paragraph" for item in results), 1)
 
+    def test_ocr_prefers_script_matching_language_pass(self):
+        from pixelforge.ocr_tools import _candidate_score
+        hindi = {"text": "किसी", "confidence": 72, "language": "hin"}
+        wrong_script = {"text": "किसी", "confidence": 88, "language": "eng"}
+        self.assertGreater(_candidate_score(hindi), _candidate_score(wrong_script))
+
     def test_ocr_rejects_unsupported_language(self):
         response = self.client.post(
             "/api/ocr",
