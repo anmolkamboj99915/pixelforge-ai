@@ -195,9 +195,10 @@ class MainWindow(QMainWindow):
         self.set_base_pixmap(QPixmap.fromImage(image))
         self.statusBar().showMessage(f"PDF page {index + 1} of {self.page_count}")
 
-    def set_base_pixmap(self, pixmap):
-        self.undo_stack.clear()
-        self.redo_stack.clear()
+    def set_base_pixmap(self, pixmap, clear_history=True):
+        if clear_history:
+            self.undo_stack.clear()
+            self.redo_stack.clear()
         self.scene.clear()
         self.layers.clear()
         self.layers_list.clear()
@@ -369,7 +370,7 @@ class MainWindow(QMainWindow):
             self.redo_stack.clear()
 
     def restore_snapshot(self, image):
-        self.set_base_pixmap(QPixmap.fromImage(image))
+        self.set_base_pixmap(QPixmap.fromImage(image), clear_history=False)
         self.statusBar().showMessage("Restored flattened history snapshot")
 
     def undo(self):
@@ -397,20 +398,20 @@ class MainWindow(QMainWindow):
         if w < 2 or h < 2:
             return
         self.push_undo()
-        self.set_base_pixmap(QPixmap.fromImage(image.copy(x, y, w, h)))
+        self.set_base_pixmap(QPixmap.fromImage(image.copy(x, y, w, h)), clear_history=False)
         self.statusBar().showMessage(f"Cropped to {w} × {h}")
 
     def rotate_image(self):
         image = self.render_scene()
         if image is not None:
             self.push_undo()
-            self.set_base_pixmap(QPixmap.fromImage(image.transformed(QTransform().rotate(90), Qt.SmoothTransformation)))
+            self.set_base_pixmap(QPixmap.fromImage(image.transformed(QTransform().rotate(90), Qt.SmoothTransformation)), clear_history=False)
 
     def flip_image(self, horizontal=True):
         image = self.render_scene()
         if image is not None:
             self.push_undo()
-            self.set_base_pixmap(QPixmap.fromImage(image.mirrored(horizontal, not horizontal)))
+            self.set_base_pixmap(QPixmap.fromImage(image.mirrored(horizontal, not horizontal)), clear_history=False)
 
     def choose_pen_color(self):
         color = QColorDialog.getColor(self.view.pen_color, self, "Pen colour")
