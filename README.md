@@ -16,7 +16,9 @@ A local-first Windows desktop starter for image and PDF annotation/editing, buil
 - Whiteout patches.
 - OCR text detection with selectable words that can be inserted as editable overlay text.
 - Undo/redo using flattened image snapshots.
-- Export the current edited page as PNG/JPEG or a single-page PDF.
+- Export the current edited page as PNG/JPEG.
+- Preserve edits while navigating between pages in an open PDF.
+- Export the complete PDF with edits applied to their corresponding pages.
 
 ## Requirements
 - Windows 10/11
@@ -46,6 +48,6 @@ Install Tesseract OCR separately and ensure `tesseract.exe` is on PATH. If insta
 - OCR currently detects words and positions. It does not reconstruct the original PDF text objects or guarantee original font, layout, colour or style.
 - Text additions are overlays; they do not modify the underlying source text.
 - Undo/redo uses flattened snapshots, so restoring history flattens prior overlay objects.
-- Export currently flattens only the currently visible page. Multi-page batch export is not implemented.
+- PDF export rasterizes each page to preserve the visible edits and original page dimensions; exported text is not selectable/searchable.
 - AI inpainting/background reconstruction, automatic font matching, and direct PDF text-object editing are future milestones.
 - Original source files are not overwritten. Keep a backup of important documents.
