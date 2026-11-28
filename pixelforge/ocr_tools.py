@@ -1,8 +1,11 @@
+from collections import defaultdict
 from pathlib import Path
+
 from PIL import Image
 import pytesseract
 
-def extract_text_boxes(path, page_index=0):
+
+def _load_image(path, page_index=0, pdf_scale=1.7):
     if path is None:
         raise RuntimeError("Save or open an image file before running OCR.")
     path = Path(path)
@@ -11,14 +14,88 @@ def extract_text_boxes(path, page_index=0):
         with fitz.open(str(path)) as doc:
             if not 0 <= page_index < len(doc):
                 raise IndexError(f"PDF page index {page_index} is out of range.")
-            pix = doc[page_index].get_pixmap(matrix=fitz.Matrix(1.7, 1.7), alpha=False)
-            image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-    else:
-        image = Image.open(path).convert("RGB")
+            pix = doc[page_index].get_pixmap(matrix=fitz.Matrix(pdf_scale, pdf_scale), alpha=False)
+            return Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+    return Image.open(path).convert("RGB")
+
+
+def _int_value(data, key, index, default=0):
+    try:
+        return int(data.get(key, [])[index])
+    except (IndexError, KeyError, TypeError, ValueError):
+        return default
+
+
+def _float_value(data, key, index, default=0.0):
+    try:
+        return float(data.get(key, [])[index])
+    except (IndexError, KeyError, TypeError, ValueError):
+        return default
+
+
+def extract_ocr_results(path, page_index=0, min_confidence=35, pdf_scale=1.7):
+    """Return OCR words plus reconstructed line and paragraph groups.
+
+    Coordinates are in pixels of the loaded image (PDF pages use pdf_scale).
+    Confidence is Tesseract's word confidence; group confidence is the mean.
+    """
+    image = _load_image(path, page_index=page_index, pdf_scale=pdf_scale)
     data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
-    results = []
-    for i, text in enumerate(data["text"]):
-        text = text.strip()
-        if text and float(data["conf"][i]) > 35:
-            results.append((text, data["left"][i], data["top"][i]))
+    words = []
+    lines = defaultdict(list)
+    paragraphs = defaultdict(list)
+
+    for index, raw_text in enumerate(data.get("text", [])):
+        text = str(raw_text).strip()
+        confidence = _float_value(data, "conf", index, -1.0)
+        if not text or confidence < min_confidence:
+            continue
+        x = _int_value(data, "left", index)
+        y = _int_value(data, "top", index)
+        width = _int_value(data, "width", index)
+        height = _int_value(data, "height", index)
+        block = _int_value(data, "block_num", index)
+        paragraph = _int_value(data, "par_num", index)
+        line = _int_value(data, "line_num", index)
+        word = {
+            "type": "word", "text": text, "confidence": confidence,
+            "bbox": [x, y, width, height],
+            "hierarchy": {"block": block, "paragraph": paragraph, "line": line,
+                          "word": _int_value(data, "word_num", index)},
+        }
+        words.append(word)
+        lines[(block, paragraph, line)].append(word)
+        paragraphs[(block, paragraph)].append(word)
+
+    results = list(words)
+    for key, group_words in lines.items():
+        results.append(_make_group("line", group_words, key))
+    for key, group_words in paragraphs.items():
+        results.append(_make_group("paragraph", group_words, key))
+
+    order = {"paragraph": 0, "line": 1, "word": 2}
+    results.sort(key=lambda item: (item["bbox"][1], item["bbox"][0], order[item["type"]]))
     return results
+
+
+def _make_group(group_type, words, hierarchy_key):
+    left = min(item["bbox"][0] for item in words)
+    top = min(item["bbox"][1] for item in words)
+    right = max(item["bbox"][0] + item["bbox"][2] for item in words)
+    bottom = max(item["bbox"][1] + item["bbox"][3] for item in words)
+    return {
+        "type": group_type,
+        "text": " ".join(item["text"] for item in words),
+        "confidence": sum(item["confidence"] for item in words) / len(words),
+        "bbox": [left, top, right - left, bottom - top],
+        "hierarchy": {"group": list(hierarchy_key)},
+    }
+
+
+def extract_text_boxes(path, page_index=0):
+    """Backward-compatible word-only OCR result: (text, x, y) tuples."""
+    return [
+        (item["text"], item["bbox"][0], item["bbox"][1])
+        for item in extract_ocr_results(path, page_index=page_index)
+        if item["type"] == "word"
+    ]
