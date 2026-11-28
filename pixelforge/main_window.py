@@ -1,4 +1,5 @@
 from pathlib import Path
+from io import BytesIO
 import fitz
 from PySide6.QtCore import Qt, QPointF, QRectF, QBuffer, QIODevice
 from PySide6.QtGui import QAction, QImage, QPixmap, QColor, QFont, QPainter, QPen, QPainterPath, QTransform
@@ -9,7 +10,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QColorDialog, QLabel, QVBoxLayout, QWidget, QPushButton,
     QHBoxLayout, QGraphicsItem, QDialog
 )
-from .ocr_tools import estimate_text_style, extract_ocr_results
+from .ocr_tools import estimate_text_style, extract_ocr_results, inpaint_text_region
 from .pdf_export import export_pdf_with_overrides
 from .project_file import load_project, save_project as write_project
 
@@ -420,18 +421,24 @@ class MainWindow(QMainWindow):
             style = estimate_text_style(
                 self.current_path, result["bbox"], page_index=self.pdf_page_index
             )
+            inpainted_crop, patch_origin = inpaint_text_region(
+                self.current_path, result["bbox"], page_index=self.pdf_page_index
+            )
+            image_buffer = BytesIO()
+            inpainted_crop.save(image_buffer, format="PNG")
+            background_pixmap = QPixmap()
+            if not background_pixmap.loadFromData(image_buffer.getvalue(), "PNG"):
+                raise RuntimeError("Could not create the reconstructed background patch.")
         except Exception as exc:
             QMessageBox.warning(self, "Text replacement unavailable", str(exc))
             return
 
         self.push_undo()
-        background = QColor(style["background_color"])
-        whiteout = QGraphicsRectItem(float(x), float(y), float(width), float(height))
-        whiteout.setPen(Qt.NoPen)
-        whiteout.setBrush(background)
-        whiteout.setZValue(900)
-        self.scene.addItem(whiteout)
-        self.register_layer(whiteout, "OCR replacement background")
+        background_patch = QGraphicsPixmapItem(background_pixmap)
+        background_patch.setPos(float(patch_origin[0]), float(patch_origin[1]))
+        background_patch.setZValue(900)
+        self.scene.addItem(background_patch)
+        self.register_layer(background_patch, "OCR inpainted background")
 
         text_item = QGraphicsTextItem(replacement)
         text_item.setDefaultTextColor(QColor(style["text_color"]))
@@ -445,8 +452,8 @@ class MainWindow(QMainWindow):
         self.scene.addItem(text_item)
         self.register_layer(text_item, "Replacement: " + replacement[:24])
         self.statusBar().showMessage(
-            "Original OCR area covered; replacement added as editable text. "
-            "Review alignment and font size before export."
+            "OCR area reconstructed with OpenCV inpainting; replacement added as editable text. "
+            "Review the reconstructed background, alignment and font size before export."
         )
         dialog.accept()
     def render_scene(self):
