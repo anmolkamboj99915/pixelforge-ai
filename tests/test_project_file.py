@@ -46,7 +46,7 @@ class ProjectFileTests(unittest.TestCase):
             self.assertIsInstance(restored_layers[0], QGraphicsTextItem)
             self.assertEqual(restored_layers[0].toPlainText(), "Editable title")
             self.assertEqual(restored_layers[0].pos().x(), 14)
-            self.assertEqual(restored_layers[0].font().pixelSize(), 22)
+            self.assertEqual(restored_layers[0].font().pointSize(), 22)
             self.assertIsInstance(restored_layers[1], QGraphicsRectItem)
             self.assertEqual(restored_layers[1].rect().width(), 30)
             self.assertIsInstance(restored_layers[2], QGraphicsPathItem)
