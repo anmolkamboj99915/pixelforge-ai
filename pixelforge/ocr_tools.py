@@ -34,50 +34,145 @@ def _float_value(data, key, index, default=0.0):
         return default
 
 
-def extract_ocr_results(path, page_index=0, min_confidence=35, pdf_scale=1.7, lang='eng'):
-    """Return OCR words plus reconstructed line and paragraph groups.
+def _box_iou(a, b):
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    left, top = max(ax, bx), max(ay, by)
+    right, bottom = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    intersection = max(0, right - left) * max(0, bottom - top)
+    union = aw * ah + bw * bh - intersection
+    return intersection / union if union else 0.0
 
-    Coordinates are in pixels of the loaded image (PDF pages use pdf_scale).
-    Confidence is Tesseract's word confidence; group confidence is the mean.
-    """
-    image = _load_image(path, page_index=page_index, pdf_scale=pdf_scale)
-    data = pytesseract.image_to_data(image, lang=lang, output_type=pytesseract.Output.DICT)
-    words = []
-    lines = defaultdict(list)
-    paragraphs = defaultdict(list)
 
-    for index, raw_text in enumerate(data.get("text", [])):
-        text = str(raw_text).strip()
-        confidence = _float_value(data, "conf", index, -1.0)
-        if not text or confidence < min_confidence:
+def _ocr_variants(image):
+    """Create restrained OCR-only variants while keeping source coordinates recoverable."""
+    import cv2
+
+    rgb = np.asarray(image.convert("RGB"))
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    # Upscale small text before recognition; cap dimensions to control CPU/memory.
+    scale = min(2.0, 3000.0 / max(gray.shape))
+    if scale > 1.0:
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    else:
+        scale = 1.0
+    variants = [("gray", gray)]
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+    sharpened = cv2.addWeighted(clahe, 1.35, cv2.GaussianBlur(clahe, (0, 0), 1.0), -0.35, 0)
+    variants.append(("contrast", sharpened))
+    adaptive = cv2.adaptiveThreshold(
+        clahe, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 11
+    )
+    variants.append(("adaptive", adaptive))
+    return variants, scale
+
+
+def _build_groups(words):
+    """Reconstruct line and paragraph groups from merged word geometry."""
+    ordered = sorted(words, key=lambda item: (item["bbox"][1] + item["bbox"][3] / 2, item["bbox"][0]))
+    lines = []
+    for word in ordered:
+        x, y, width, height = word["bbox"]
+        center = y + height / 2
+        match = next((line for line in reversed(lines[-4:])
+                      if abs(line["center"] - center) <= max(8, min(height, line["height"]) * 0.65)), None)
+        if match is None:
+            lines.append({"words": [word], "center": center, "height": height})
+        else:
+            match["words"].append(word)
+            match["center"] = sum(w["bbox"][1] + w["bbox"][3] / 2 for w in match["words"]) / len(match["words"])
+            match["height"] = max(match["height"], height)
+
+    line_items = []
+    for index, line in enumerate(lines):
+        group = _make_group("line", sorted(line["words"], key=lambda item: item["bbox"][0]), (0, 0, index))
+        group["language"] = "mixed" if len({w.get("language") for w in line["words"]}) > 1 else line["words"][0].get("language", "unknown")
+        line_items.append(group)
+
+    paragraphs = []
+    for line in line_items:
+        if not paragraphs:
+            paragraphs.append([line])
             continue
-        x = _int_value(data, "left", index)
-        y = _int_value(data, "top", index)
-        width = _int_value(data, "width", index)
-        height = _int_value(data, "height", index)
-        block = _int_value(data, "block_num", index)
-        paragraph = _int_value(data, "par_num", index)
-        line = _int_value(data, "line_num", index)
-        word = {
-            "type": "word", "text": text, "confidence": confidence,
-            "bbox": [x, y, width, height],
-            "font_height": height,
-            "hierarchy": {"block": block, "paragraph": paragraph, "line": line,
-                          "word": _int_value(data, "word_num", index)},
-        }
-        words.append(word)
-        lines[(block, paragraph, line)].append(word)
-        paragraphs[(block, paragraph)].append(word)
+        previous = paragraphs[-1][-1]
+        gap = line["bbox"][1] - (previous["bbox"][1] + previous["bbox"][3])
+        if gap <= max(12, previous["font_height"] * 1.2):
+            paragraphs[-1].append(line)
+        else:
+            paragraphs.append([line])
 
-    results = list(words)
-    for key, group_words in lines.items():
-        results.append(_make_group("line", group_words, key))
-    for key, group_words in paragraphs.items():
-        results.append(_make_group("paragraph", group_words, key))
-
+    paragraph_items = []
+    for index, group_lines in enumerate(paragraphs):
+        paragraph_words = []
+        for line in group_lines:
+            paragraph_words.extend(
+                word for word in words
+                if word["bbox"][1] >= line["bbox"][1] - 2
+                and word["bbox"][1] + word["bbox"][3] <= line["bbox"][1] + line["bbox"][3] + 2
+                and _box_iou(word["bbox"], line["bbox"]) > 0.5
+            )
+        if paragraph_words:
+            paragraph_items.append(_make_group("paragraph", paragraph_words, (0, index)))
+    results = words + line_items + paragraph_items
     order = {"paragraph": 0, "line": 1, "word": 2}
     results.sort(key=lambda item: (item["bbox"][1], item["bbox"][0], order[item["type"]]))
     return results
+
+
+def extract_ocr_results(path, page_index=0, min_confidence=20, pdf_scale=1.7, lang='eng'):
+    """Multi-pass OCR with image preprocessing, language-specific passes and overlap de-duplication.
+
+    All returned boxes are mapped back to the original loaded image coordinates.
+    """
+    image = _load_image(path, page_index=page_index, pdf_scale=pdf_scale)
+    variants, scale = _ocr_variants(image)
+    languages = ["eng", "hin"] if lang == "eng+hin" else [lang]
+    candidates = []
+    for variant_name, variant in variants:
+        for language in languages:
+            for psm in (6, 11):
+                config = f"--oem 1 --psm {psm}"
+                data = pytesseract.image_to_data(
+                    variant, lang=language, config=config, output_type=pytesseract.Output.DICT
+                )
+                for index, raw_text in enumerate(data.get("text", [])):
+                    text = str(raw_text).strip()
+                    confidence = _float_value(data, "conf", index, -1.0)
+                    if not text or confidence < 0:
+                        continue
+                    x = _int_value(data, "left", index)
+                    y = _int_value(data, "top", index)
+                    width = _int_value(data, "width", index)
+                    height = _int_value(data, "height", index)
+                    if width <= 0 or height <= 0:
+                        continue
+                    bbox = [int(round(v / scale)) for v in (x, y, width, height)]
+                    bbox[2] = max(1, bbox[2])
+                    bbox[3] = max(1, bbox[3])
+                    candidates.append({
+                        "type": "word", "text": text, "confidence": confidence,
+                        "bbox": bbox, "font_height": bbox[3], "language": language,
+                        "ocr_pass": f"{variant_name}/psm{psm}",
+                        "hierarchy": {"block": _int_value(data, "block_num", index),
+                                      "paragraph": _int_value(data, "par_num", index),
+                                      "line": _int_value(data, "line_num", index),
+                                      "word": _int_value(data, "word_num", index)},
+                    })
+
+    # Merge duplicate boxes from preprocessing/language passes. Keep the strongest
+    # candidate, but preserve distinct adjacent words even when their boxes touch.
+    candidates.sort(key=lambda item: item["confidence"], reverse=True)
+    words = []
+    for candidate in candidates:
+        duplicate_index = next((i for i, existing in enumerate(words)
+                                if _box_iou(candidate["bbox"], existing["bbox"]) >= 0.45), None)
+        if duplicate_index is None:
+            words.append(candidate)
+        elif candidate["confidence"] > words[duplicate_index]["confidence"]:
+            words[duplicate_index] = candidate
+
+    words = [word for word in words if word["confidence"] >= min_confidence]
+    return _build_groups(words)
 
 
 def _make_group(group_type, words, hierarchy_key):
