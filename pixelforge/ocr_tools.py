@@ -95,6 +95,38 @@ def _make_group(group_type, words, hierarchy_key):
     }
 
 
+
+def inpaint_text_region(path, bbox, page_index=0, pdf_scale=1.7, padding=2, radius=3.0):
+    """Return an inpainted PIL crop and its (left, top) canvas position.
+
+    The OCR box is treated as the text mask. Inpainting is approximate and
+    works best when the surrounding pixels provide useful background context.
+    """
+    import cv2
+
+    image = np.asarray(_load_image(path, page_index=page_index, pdf_scale=pdf_scale).convert("RGB"))
+    image_height, image_width = image.shape[:2]
+    x, y, width, height = [int(round(float(value))) for value in bbox]
+    if width <= 0 or height <= 0:
+        raise ValueError("OCR bounding box must have positive width and height.")
+    left = max(0, x - max(0, int(padding)))
+    top = max(0, y - max(0, int(padding)))
+    right = min(image_width, x + width + max(0, int(padding)))
+    bottom = min(image_height, y + height + max(0, int(padding)))
+    if right <= left or bottom <= top:
+        raise ValueError("OCR bounding box is outside the source image.")
+
+    crop = image[top:bottom, left:right].copy()
+    mask = np.zeros(crop.shape[:2], dtype=np.uint8)
+    mask_top = max(0, y - top)
+    mask_left = max(0, x - left)
+    mask_bottom = min(crop.shape[0], y + height - top)
+    mask_right = min(crop.shape[1], x + width - left)
+    mask[mask_top:mask_bottom, mask_left:mask_right] = 255
+    method = cv2.INPAINT_TELEA
+    restored = cv2.inpaint(cv2.cvtColor(crop, cv2.COLOR_RGB2BGR), mask, float(radius), method)
+    restored = cv2.cvtColor(restored, cv2.COLOR_BGR2RGB)
+    return Image.fromarray(restored), (left, top)
 def extract_text_boxes(path, page_index=0):
     """Backward-compatible word-only OCR result: (text, x, y) tuples."""
     return [
