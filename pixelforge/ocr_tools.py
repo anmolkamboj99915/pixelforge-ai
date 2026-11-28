@@ -60,6 +60,7 @@ def extract_ocr_results(path, page_index=0, min_confidence=35, pdf_scale=1.7):
         word = {
             "type": "word", "text": text, "confidence": confidence,
             "bbox": [x, y, width, height],
+            "font_height": height,
             "hierarchy": {"block": block, "paragraph": paragraph, "line": line,
                           "word": _int_value(data, "word_num", index)},
         }
@@ -88,6 +89,7 @@ def _make_group(group_type, words, hierarchy_key):
         "text": " ".join(item["text"] for item in words),
         "confidence": sum(item["confidence"] for item in words) / len(words),
         "bbox": [left, top, right - left, bottom - top],
+        "font_height": sum(item["bbox"][3] for item in words) / len(words),
         "hierarchy": {"group": list(hierarchy_key)},
     }
 
