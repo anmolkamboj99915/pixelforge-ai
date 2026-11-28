@@ -6,6 +6,7 @@ A local-first Windows desktop starter for image and PDF annotation/editing, buil
 
 ## Included
 - Open PNG, JPG, BMP, TIFF, WEBP and PDF files.
+- Save and reopen editable PixelForge project files (`.pfx`) with the canvas image and supported overlay layers.
 - Navigate PDF pages.
 - Paint-style canvas with zoom and fit-to-page.
 - Select and move overlay layers.
@@ -16,6 +17,7 @@ A local-first Windows desktop starter for image and PDF annotation/editing, buil
 - Whiteout patches.
 - OCR text detection with selectable words that can be inserted as editable overlay text.
 - Undo/redo using flattened image snapshots.
+- Save/reopen text, rectangle, ellipse and freehand overlay layers in `.pfx` projects.
 - Export the current edited page as PNG/JPEG.
 - Preserve edits while navigating between pages in an open PDF.
 - Export the complete PDF with edits applied to their corresponding pages.
@@ -49,5 +51,6 @@ Install Tesseract OCR separately and ensure `tesseract.exe` is on PATH. If insta
 - Text additions are overlays; they do not modify the underlying source text.
 - Undo/redo uses flattened snapshots, so restoring history flattens prior overlay objects.
 - PDF export rasterizes each page to preserve the visible edits and original page dimensions; exported text is not selectable/searchable.
+- A `.pfx` project stores one canvas/page at a time. When saving from a multi-page PDF, it saves the currently displayed page and its supported overlay layers; it does not yet package the entire PDF or all page histories.
 - AI inpainting/background reconstruction, automatic font matching, and direct PDF text-object editing are future milestones.
 - Original source files are not overwritten. Keep a backup of important documents.
