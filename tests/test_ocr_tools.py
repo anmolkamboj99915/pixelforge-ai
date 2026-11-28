@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,7 +6,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 import fitz
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from pixelforge.ocr_tools import estimate_text_style, extract_ocr_results, extract_text_boxes, inpaint_text_region
 from pixelforge.pdf_export import export_pdf_with_overrides
@@ -130,6 +131,25 @@ class OCRToolsTests(unittest.TestCase):
             Image.new("RGB", (40, 30), "white").save(image_path)
             with self.assertRaises(ValueError):
                 inpaint_text_region(image_path, [5, 5, 0, 10])
+
+    @unittest.skipUnless(shutil.which("tesseract"), "Tesseract executable is not installed")
+    def test_real_tesseract_reads_generated_sample_text(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "real-ocr.png"
+            image = Image.new("RGB", (900, 180), "white")
+            draw = ImageDraw.Draw(image)
+            font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+            if not Path(font_path).exists():
+                self.skipTest("DejaVu Sans test font is unavailable")
+            draw.text((25, 35), "PIXELFORGE OCR TEST 12345", fill="black",
+                      font=ImageFont.truetype(font_path, 64))
+            image.save(image_path)
+
+            results = extract_ocr_results(image_path, min_confidence=20)
+
+        detected_text = " ".join(item["text"] for item in results if item["type"] == "word")
+        self.assertIn("PIXELFORGE", detected_text.upper())
+        self.assertIn("12345", detected_text)
 
     @patch("pixelforge.ocr_tools.pytesseract.image_to_data", return_value=OCR_DATA)
     def test_structured_ocr_filters_low_confidence_words(self, image_to_data):
