@@ -19,6 +19,6 @@ def extract_text_boxes(path, page_index=0):
     results = []
     for i, text in enumerate(data["text"]):
         text = text.strip()
-        if text and int(data["conf"][i]) > 35:
+        if text and float(data["conf"][i]) > 35:
             results.append((text, data["left"][i], data["top"][i]))
     return results
