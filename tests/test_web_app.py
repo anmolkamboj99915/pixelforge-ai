@@ -135,6 +135,27 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.headers["x-enhancement-mode"], "oldphoto")
         self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
 
+    def test_scratch_repair_returns_image(self):
+        response = self.client.post(
+            "/api/enhance",
+            data={"mode": "scratch", "strength": "60"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-enhancement-mode"], "scratch")
+        self.assertIn("x-scratch-pixel-ratio", response.headers)
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
+
+    def test_colorization_requires_pretrained_model(self):
+        from unittest.mock import patch
+        with patch("web_app._get_colorization_model", return_value=(None, None)):
+            response = self.client.post(
+                "/api/enhance",
+                data={"mode": "colorize", "strength": "60"},
+                files={"file": ("sample.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 503)
+
     def test_upscale_rejects_output_over_pixel_limit(self):
         response = self.client.post(
             "/api/enhance",
