@@ -18,6 +18,10 @@ class PixelForgeWebApiTests(unittest.TestCase):
         Image.new("RGB", size, color).save(buffer, format="PNG")
         return buffer.getvalue()
 
+    def test_home_head_probe_returns_success(self):
+        response = self.client.head("/")
+        self.assertEqual(response.status_code, 200)
+
     def test_health_reports_api_and_ocr(self):
         response = self.client.get("/api/health")
         self.assertEqual(response.status_code, 200)
