@@ -16,6 +16,7 @@ A local-first Windows desktop starter for image and PDF annotation/editing, buil
 - Add and edit text overlay layers.
 - Whiteout patches.
 - Structured OCR with word, line and paragraph grouping, confidence scores and bounding boxes; selected results can be inserted as editable overlay text.
+- OCR text replacement: cover the detected area using a sampled local background colour and insert editable replacement text using an estimated text colour and size.
 - Undo/redo using flattened image snapshots.
 - Save/reopen text, rectangle, ellipse and freehand overlay layers in `.pfx` projects.
 - Export the current edited page as PNG/JPEG.
@@ -48,6 +49,7 @@ Install Tesseract OCR separately and ensure `tesseract.exe` is on PATH. If insta
 ## Known limitations
 - This is an early editor foundation, not a trained AI model.
 - OCR detects words and groups them into lines and paragraphs using Tesseract layout metadata. It reports confidence and bounding boxes, but does not identify the original font family, reproduce exact typography, or reconstruct original PDF text objects.
+- OCR replacement is a raster-overlay approximation: background and foreground colours are sampled from nearby pixels, while font size is estimated from the OCR box. Complex gradients, patterned backgrounds, overlapping graphics and non-left-aligned text may need manual cleanup. The underlying source pixels/text are not deleted; the overlay covers them visually.
 - Text additions are overlays; they do not modify the underlying source text.
 - Undo/redo uses flattened snapshots, so restoring history flattens prior overlay objects.
 - PDF export rasterizes each page to preserve the visible edits and original page dimensions; exported text is not selectable/searchable.
