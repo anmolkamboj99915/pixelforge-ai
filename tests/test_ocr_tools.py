@@ -7,7 +7,7 @@ from unittest.mock import patch
 import fitz
 from PIL import Image
 
-from pixelforge.ocr_tools import extract_text_boxes
+from pixelforge.ocr_tools import extract_ocr_results, extract_text_boxes
 from pixelforge.pdf_export import export_pdf_with_overrides
 
 
@@ -58,6 +58,44 @@ class OCRToolsTests(unittest.TestCase):
             with self.assertRaises(IndexError):
                 extract_text_boxes(pdf_path, page_index=1)
 
+
+    @patch("pixelforge.ocr_tools.pytesseract.image_to_data")
+    def test_structured_ocr_returns_words_lines_paragraphs_and_boxes(self, image_to_data):
+        image_to_data.return_value = {
+            "text": ["Hello", "world", "again", ""],
+            "conf": ["90", "80", "70", "-1"],
+            "left": [10, 55, 10, 0],
+            "top": [12, 12, 40, 0],
+            "width": [40, 35, 50, 0],
+            "height": [12, 12, 12, 0],
+            "block_num": [1, 1, 1, 0],
+            "par_num": [1, 1, 1, 0],
+            "line_num": [1, 1, 2, 0],
+            "word_num": [1, 2, 1, 0],
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "structured.png"
+            Image.new("RGB", (120, 80), "white").save(image_path)
+            results = extract_ocr_results(image_path)
+
+        words = [item for item in results if item["type"] == "word"]
+        lines = [item for item in results if item["type"] == "line"]
+        paragraphs = [item for item in results if item["type"] == "paragraph"]
+        self.assertEqual(len(words), 3)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(len(paragraphs), 1)
+        self.assertEqual(lines[0]["text"], "Hello world")
+        self.assertEqual(lines[0]["bbox"], [10, 12, 80, 12])
+        self.assertEqual(paragraphs[0]["text"], "Hello world again")
+        self.assertAlmostEqual(paragraphs[0]["confidence"], 80.0)
+
+    @patch("pixelforge.ocr_tools.pytesseract.image_to_data", return_value=OCR_DATA)
+    def test_structured_ocr_filters_low_confidence_words(self, image_to_data):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "confidence.png"
+            Image.new("RGB", (80, 60), "white").save(image_path)
+            results = extract_ocr_results(image_path, min_confidence=95)
+        self.assertEqual(results, [])
 
 
 class PDFExportTests(unittest.TestCase):
