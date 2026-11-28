@@ -1,6 +1,6 @@
 # PixelForge Studio
 
-[Open the live project dashboard](https://github.com/anmolkamboj99915/pixelforge-ai/blob/main/docs/dashboard.html) · [View CI checks](https://github.com/anmolkamboj99915/pixelforge-ai/actions)
+[Open live project dashboard](https://anmolkamboj99915.github.io/pixelforge-ai/) · [![PixelForge CI](https://github.com/anmolkamboj99915/pixelforge-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/anmolkamboj99915/pixelforge-ai/actions/workflows/ci.yml)
 
 A local-first Windows desktop starter for image and PDF annotation/editing, built with Python and PySide6.
 
