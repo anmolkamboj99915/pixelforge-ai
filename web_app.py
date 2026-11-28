@@ -93,13 +93,14 @@ async def render_pdf_page(file: UploadFile=File(...), page_index: int=Form(...))
     except Exception as exc: raise HTTPException(400,"Could not render the requested PDF page.") from exc
 
 @app.post("/api/ocr")
-async def run_ocr(file: UploadFile=File(...), min_confidence: int=Form(35)):
+async def run_ocr(file: UploadFile=File(...), min_confidence: int=Form(35), lang: str=Form('eng+hin')):
     data=await read_upload(file)
     if not 0<=min_confidence<=100: raise HTTPException(400,"Confidence must be between 0 and 100.")
+    if lang not in {"eng", "hin", "eng+hin"}: raise HTTPException(400,"Supported OCR languages are eng, hin and eng+hin.")
     image=image_from_bytes(data); fd,path=tempfile.mkstemp(suffix=".png")
     try:
         with os.fdopen(fd,"wb") as target: image.save(target,format="PNG")
-        results=extract_ocr_results(path,min_confidence=min_confidence)
+        results=extract_ocr_results(path,min_confidence=min_confidence,lang=lang)
         return {"results":results,"count":len(results)}
     except Exception as exc: raise HTTPException(500,f"OCR failed: {exc}") from exc
     finally:
