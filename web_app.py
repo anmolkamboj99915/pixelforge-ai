@@ -125,7 +125,7 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
     """Classical photo enhancement; does not invent missing image detail."""
     data = await read_upload(file)
     image = image_from_bytes(data)
-    if mode not in {"auto", "sharpen", "denoise", "lowlight", "upscale"}:
+    if mode not in {"auto", "sharpen", "denoise", "lowlight", "upscale", "deblur"}:
         raise HTTPException(400, "Unsupported enhancement mode.")
     if scale not in {2, 4}:
         raise HTTPException(400, "Upscale factor must be 2 or 4.")
@@ -144,6 +144,26 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
         if mode == "lowlight":
             lut = np.array([min(255, round(((i / 255.0) ** 0.72) * 255)) for i in range(256)], dtype=np.uint8)
             bgr = cv2.LUT(bgr, lut)
+    if mode == "deblur":
+        # Richardson-Lucy deconvolution on luminance; conservative blend limits ringing.
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+        luminance, chroma_a, chroma_b = cv2.split(lab)
+        source = luminance.astype(np.float32) / 255.0
+        sigma = 0.85 + amount * 0.65
+        coords = np.arange(-2, 3, dtype=np.float32)
+        xx, yy = np.meshgrid(coords, coords)
+        psf = np.exp(-(xx * xx + yy * yy) / (2.0 * sigma * sigma))
+        psf /= psf.sum()
+        estimate = np.maximum(source.copy(), 1e-4)
+        for _ in range(4 + int(amount * 5)):
+            blurred_estimate = cv2.filter2D(estimate, -1, psf, borderType=cv2.BORDER_REFLECT)
+            ratio = source / np.maximum(blurred_estimate, 1e-4)
+            correction = cv2.filter2D(ratio, -1, psf[::-1, ::-1], borderType=cv2.BORDER_REFLECT)
+            estimate *= np.maximum(correction, 1e-4)
+        restored = np.clip(estimate, 0.0, 1.0)
+        blend = 0.35 + amount * 0.45
+        luminance = np.clip((source * (1.0 - blend) + restored * blend) * 255.0, 0, 255).astype(np.uint8)
+        bgr = cv2.cvtColor(cv2.merge((luminance, chroma_a, chroma_b)), cv2.COLOR_LAB2BGR)
     if mode in {"auto", "sharpen"}:
         blurred = cv2.GaussianBlur(bgr, (0, 0), 1.15)
         factor = (0.65 if mode == "auto" else 0.9) + amount * 1.1
@@ -154,7 +174,7 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
         if new_size[0] * new_size[1] > MAX_PIXELS:
             raise HTTPException(413, "Upscaled image would exceed the 40 megapixel output limit.")
         output = output.resize(new_size, Image.Resampling.LANCZOS)
-    return png_response(output, {"X-Enhancement-Mode": mode, "X-Enhancement-Method": "opencv-classical"})
+    return png_response(output, {"X-Enhancement-Mode": mode, "X-Enhancement-Method": "opencv-classical", "X-Enhancement-Note": "non-generative restoration"})
 
 
 @app.post("/api/export/pdf")
