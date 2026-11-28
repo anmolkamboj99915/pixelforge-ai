@@ -3,10 +3,11 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QPointF, QRectF
-from PySide6.QtGui import QColor, QFont, QImage, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QGraphicsEllipseItem,
     QGraphicsPathItem,
+    QGraphicsPixmapItem,
     QGraphicsRectItem,
     QGraphicsTextItem,
 )
@@ -71,6 +72,8 @@ def _serialize_layer(item):
             "color": item.defaultTextColor().name(QColor.HexArgb),
             "font": item.font().toString(),
         })
+    elif isinstance(item, QGraphicsPixmapItem):
+        data.update({"type": "pixmap", "image": _image_to_base64(item.pixmap().toImage())})
     elif isinstance(item, QGraphicsRectItem):
         rect = item.rect()
         data.update({"type": "rect", "rect": [rect.x(), rect.y(), rect.width(), rect.height()]})
@@ -127,6 +130,9 @@ def _restore_layer(data):
         if not font.fromString(data["font"]):
             raise ValueError("The project contains an invalid text font.")
         item.setFont(font)
+    elif layer_type == "pixmap":
+        image = _image_from_base64(data.get("image", ""))
+        item = QGraphicsPixmapItem(QPixmap.fromImage(image))
     elif layer_type in ("rect", "ellipse"):
         x, y, width, height = data["rect"]
         item = QGraphicsRectItem(QRectF(x, y, width, height)) if layer_type == "rect" else QGraphicsEllipseItem(QRectF(x, y, width, height))
