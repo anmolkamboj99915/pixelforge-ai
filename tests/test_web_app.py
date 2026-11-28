@@ -86,6 +86,33 @@ class PixelForgeWebApiTests(unittest.TestCase):
             self.assertEqual(len(result), 2)
             self.assertAlmostEqual(result[1].rect.width, 200)
 
+    def test_auto_enhance_returns_same_dimensions(self):
+        response = self.client.post(
+            "/api/enhance",
+            data={"mode": "auto", "strength": "60"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-enhancement-method"], "opencv-classical")
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
+
+    def test_upscale_doubles_dimensions(self):
+        response = self.client.post(
+            "/api/enhance",
+            data={"mode": "upscale", "scale": "2"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (320, 200))
+
+    def test_upscale_rejects_output_over_pixel_limit(self):
+        response = self.client.post(
+            "/api/enhance",
+            data={"mode": "upscale", "scale": "4"},
+            files={"file": ("sample.png", self.png_bytes((3000, 2000)), "image/png")},
+        )
+        self.assertEqual(response.status_code, 413)
+
     def test_ocr_rejects_unsupported_language(self):
         response = self.client.post(
             "/api/ocr",
