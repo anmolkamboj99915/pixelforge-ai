@@ -5,9 +5,9 @@ from io import BytesIO
 from unittest.mock import patch
 
 import fitz
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from pixelforge.ocr_tools import extract_ocr_results, extract_text_boxes
+from pixelforge.ocr_tools import estimate_text_style, extract_ocr_results, extract_text_boxes
 from pixelforge.pdf_export import export_pdf_with_overrides
 
 
@@ -89,6 +89,27 @@ class OCRToolsTests(unittest.TestCase):
         self.assertEqual(paragraphs[0]["text"], "Hello world again")
         self.assertAlmostEqual(paragraphs[0]["confidence"], 80.0)
 
+    def test_estimate_text_style_samples_background_and_foreground(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "style.png"
+            image = Image.new("RGB", (100, 60), "white")
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((25, 20, 30, 30), fill="black")
+            image.save(image_path)
+
+            style = estimate_text_style(image_path, [20, 15, 40, 20])
+
+        self.assertEqual(style["background_color"], "#ffffff")
+        self.assertEqual(style["text_color"], "#000000")
+        self.assertEqual(style["bbox"], [20, 15, 40, 20])
+        self.assertEqual(style["alignment"], "left")
+
+    def test_estimate_text_style_rejects_out_of_bounds_box(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "bounds.png"
+            Image.new("RGB", (40, 30), "white").save(image_path)
+            with self.assertRaises(ValueError):
+                estimate_text_style(image_path, [50, 50, 10, 10])
     @patch("pixelforge.ocr_tools.pytesseract.image_to_data", return_value=OCR_DATA)
     def test_structured_ocr_filters_low_confidence_words(self, image_to_data):
         with tempfile.TemporaryDirectory() as temp_dir:
