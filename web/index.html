@@ -186,7 +186,7 @@ async function runEnhancement(mode, scale=2){
   f.append('file',await canvasFile(),'enhance-input.png');f.append('mode',mode);
   f.append('scale',String(scale));f.append('strength',$('enhanceStrength').value);
   const r=await api('/api/enhance',f),blob=await r.blob();
-  enhancementBefore=before;snapshot();await loadBlob(blob);enhancementAfter=canvas.toDataURL('image/png');
+  enhancementBefore=before;await loadBlob(blob);history=[before];redoStack=[];enhancementAfter=canvas.toDataURL('image/png');directEditEnabled=false;clearEditOverlays();
   $('compareEnhance').disabled=false;$('compareEnhance').textContent='↔ Show original';
   showingEnhancementBefore=false;
   $('enhanceNote').textContent=mode==='upscale'?'Lanczos 2× enlargement; it does not create genuine missing detail.':'Applied '+mode+' enhancement. Compare before exporting.';
@@ -203,7 +203,8 @@ $('compareEnhance').onclick=async()=>{
  if(!enhancementBefore||!enhancementAfter)return;
  showingEnhancementBefore=!showingEnhancementBefore;
  const data=showingEnhancementBefore?enhancementBefore:enhancementAfter;
- await loadBlob(await (await fetch(data)).blob());
+ const savedHistory=history.slice(),savedRedo=redoStack.slice();
+ await loadBlob(await (await fetch(data)).blob());history=savedHistory;redoStack=savedRedo;
  $('compareEnhance').textContent=showingEnhancementBefore?'↔ Show enhanced':'↔ Show original';
 };
 function canvasFile(){return new Promise(resolve=>canvas.toBlob(resolve,'image/png'))}
