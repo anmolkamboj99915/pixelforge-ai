@@ -2,6 +2,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from PIL import Image
+import numpy as np
 import pytesseract
 
 
@@ -101,3 +102,49 @@ def extract_text_boxes(path, page_index=0):
         for item in extract_ocr_results(path, page_index=page_index)
         if item["type"] == "word"
     ]
+
+
+def estimate_text_style(path, bbox, page_index=0, pdf_scale=1.7):
+    """Estimate replacement colours and size from pixels around an OCR box.
+
+    This is a visual approximation, not original font/style recovery.
+    """
+    image = np.asarray(_load_image(path, page_index=page_index, pdf_scale=pdf_scale).convert("RGB"))
+    image_height, image_width = image.shape[:2]
+    x, y, width, height = [int(value) for value in bbox]
+    left, top = max(0, x), max(0, y)
+    right, bottom = min(image_width, x + width), min(image_height, y + height)
+    if right <= left or bottom <= top:
+        raise ValueError("OCR bounding box is outside the source image.")
+
+    pad = max(3, min(12, int(max(1, height) * 0.25)))
+    outer_left, outer_top = max(0, left - pad), max(0, top - pad)
+    outer_right, outer_bottom = min(image_width, right + pad), min(image_height, bottom + pad)
+    border = image[outer_top:outer_bottom, outer_left:outer_right]
+    mask = np.ones(border.shape[:2], dtype=bool)
+    mask[top - outer_top:bottom - outer_top, left - outer_left:right - outer_left] = False
+    background_pixels = border[mask]
+    if background_pixels.size == 0:
+        background_pixels = border.reshape(-1, 3)
+    background = np.median(background_pixels, axis=0)
+
+    text_pixels = image[top:bottom, left:right].reshape(-1, 3).astype(float)
+    contrast = np.linalg.norm(text_pixels - background, axis=1)
+    foreground_pixels = text_pixels[contrast >= 35]
+    foreground = (
+        np.median(foreground_pixels, axis=0)
+        if foreground_pixels.size
+        else np.array([32.0, 32.0, 32.0])
+    )
+
+    def to_hex(rgb):
+        channels = np.clip(np.rint(rgb), 0, 255).astype(int)
+        return "#" + "".join(f"{channel:02x}" for channel in channels)
+
+    return {
+        "background_color": to_hex(background),
+        "text_color": to_hex(foreground),
+        "font_size": max(6, int(round(height * 0.85))),
+        "alignment": "left",
+        "bbox": [left, top, right - left, bottom - top],
+    }
