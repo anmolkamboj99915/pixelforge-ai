@@ -164,6 +164,30 @@ class PixelForgeWebApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 413)
 
+    def test_ocr_uses_multiple_preprocessing_and_language_passes(self):
+        from unittest.mock import patch
+        from PIL import ImageDraw
+        import tempfile
+        from pathlib import Path
+        image = Image.new("RGB", (180, 70), "white")
+        ImageDraw.Draw(image).text((8, 18), "Test 123", fill="black")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ocr.png"
+            image.save(path)
+            calls = []
+            def fake_ocr(img, lang, config, output_type):
+                calls.append((lang, config))
+                return {"text": ["Test"], "conf": ["90"], "left": [8], "top": [18],
+                        "width": [40], "height": [15], "block_num": [1],
+                        "par_num": [1], "line_num": [1], "word_num": [1]}
+            with patch("pixelforge.ocr_tools.pytesseract.image_to_data", side_effect=fake_ocr):
+                from pixelforge.ocr_tools import extract_ocr_results
+                results = extract_ocr_results(path, min_confidence=20, lang="eng+hin")
+        self.assertGreaterEqual(len(calls), 8)
+        self.assertEqual(sum(item["type"] == "word" for item in results), 1)
+        self.assertEqual(sum(item["type"] == "line" for item in results), 1)
+        self.assertEqual(sum(item["type"] == "paragraph" for item in results), 1)
+
     def test_ocr_rejects_unsupported_language(self):
         response = self.client.post(
             "/api/ocr",
