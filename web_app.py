@@ -120,6 +120,43 @@ async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form
     output=rgb.copy(); output[top:bottom,left:right]=cv2.cvtColor(restored,cv2.COLOR_BGR2RGB)
     return png_response(Image.fromarray(output))
 
+@app.post("/api/enhance")
+async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), scale: int = Form(2), strength: int = Form(60)):
+    """Classical photo enhancement; does not invent missing image detail."""
+    data = await read_upload(file)
+    image = image_from_bytes(data)
+    if mode not in {"auto", "sharpen", "denoise", "lowlight", "upscale"}:
+        raise HTTPException(400, "Unsupported enhancement mode.")
+    if scale not in {2, 4}:
+        raise HTTPException(400, "Upscale factor must be 2 or 4.")
+    if not 0 <= strength <= 100:
+        raise HTTPException(400, "Enhancement strength must be between 0 and 100.")
+    amount = strength / 100.0
+    bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+    if mode in {"auto", "denoise"}:
+        h = 3 + int(amount * 5)
+        bgr = cv2.fastNlMeansDenoisingColored(bgr, None, h, h, 7, 21)
+    if mode in {"auto", "lowlight"}:
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+        l, a, b = cv2.split(lab)
+        l = cv2.createCLAHE(clipLimit=1.5 + amount * 1.5, tileGridSize=(8, 8)).apply(l)
+        bgr = cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2BGR)
+        if mode == "lowlight":
+            lut = np.array([min(255, round(((i / 255.0) ** 0.72) * 255)) for i in range(256)], dtype=np.uint8)
+            bgr = cv2.LUT(bgr, lut)
+    if mode in {"auto", "sharpen"}:
+        blurred = cv2.GaussianBlur(bgr, (0, 0), 1.15)
+        factor = (0.65 if mode == "auto" else 0.9) + amount * 1.1
+        bgr = cv2.addWeighted(bgr, 1.0 + factor, blurred, -factor, 0)
+    output = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+    if mode == "upscale":
+        new_size = (output.width * scale, output.height * scale)
+        if new_size[0] * new_size[1] > MAX_PIXELS:
+            raise HTTPException(413, "Upscaled image would exceed the 40 megapixel output limit.")
+        output = output.resize(new_size, Image.Resampling.LANCZOS)
+    return png_response(output, {"X-Enhancement-Mode": mode, "X-Enhancement-Method": "opencv-classical"})
+
+
 @app.post("/api/export/pdf")
 async def export_pdf(file:UploadFile=File(...), edited_pages:str=Form(...)):
     source=await read_upload(file)
