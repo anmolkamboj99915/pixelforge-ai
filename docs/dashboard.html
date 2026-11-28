@@ -75,7 +75,7 @@ async function load(){
     document.getElementById("commit-meta").innerHTML=`<a href="${commit.html_url}">${commit.sha.slice(0,7)}</a> · ${new Date(commit.commit.author.date).toLocaleString()}`;
   }catch(error){document.getElementById("commit-title").textContent="Unavailable";document.getElementById("commit-meta").textContent=error.message;}
 }
-load();setInterval(load,60000);
+load();setInterval(load,300000);
 </script>
 </body>
 </html>
