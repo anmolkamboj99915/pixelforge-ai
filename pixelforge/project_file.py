@@ -79,7 +79,7 @@ def _serialize_layer(item):
         data.update({"type": "ellipse", "rect": [rect.x(), rect.y(), rect.width(), rect.height()]})
     elif isinstance(item, QGraphicsPathItem):
         path = item.path()
-        elements = [[path.elementAt(i).x, path.elementAt(i).y, path.elementAt(i).type]
+        elements = [[path.elementAt(i).x, path.elementAt(i).y, path.elementAt(i).type.value]
                     for i in range(path.elementCount())]
         data.update({"type": "path", "elements": elements})
     else:
