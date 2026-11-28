@@ -1,12 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
+from io import BytesIO
 from unittest.mock import patch
 
 import fitz
 from PIL import Image
 
 from pixelforge.ocr_tools import extract_text_boxes
+from pixelforge.pdf_export import export_pdf_with_overrides
 
 
 OCR_DATA = {
@@ -56,16 +58,6 @@ class OCRToolsTests(unittest.TestCase):
             with self.assertRaises(IndexError):
                 extract_text_boxes(pdf_path, page_index=1)
 
-
-import tempfile
-import unittest
-from pathlib import Path
-
-import fitz
-from PIL import Image
-from io import BytesIO
-
-from pixelforge.pdf_export import export_pdf_with_overrides
 
 
 class PDFExportTests(unittest.TestCase):
