@@ -34,14 +34,14 @@ def _float_value(data, key, index, default=0.0):
         return default
 
 
-def extract_ocr_results(path, page_index=0, min_confidence=35, pdf_scale=1.7):
+def extract_ocr_results(path, page_index=0, min_confidence=35, pdf_scale=1.7, lang='eng'):
     """Return OCR words plus reconstructed line and paragraph groups.
 
     Coordinates are in pixels of the loaded image (PDF pages use pdf_scale).
     Confidence is Tesseract's word confidence; group confidence is the mean.
     """
     image = _load_image(path, page_index=page_index, pdf_scale=pdf_scale)
-    data = pytesseract.image_to_data(image, output_type=pytesseract.Output.DICT)
+    data = pytesseract.image_to_data(image, lang=lang, output_type=pytesseract.Output.DICT)
     words = []
     lines = defaultdict(list)
     paragraphs = defaultdict(list)
