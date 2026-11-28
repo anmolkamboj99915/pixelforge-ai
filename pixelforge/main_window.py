@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 from .ocr_tools import extract_text_boxes
 from .pdf_export import export_pdf_with_overrides
+from .project_file import load_project, save_project as write_project
 
 
 class EditorView(QGraphicsView):
@@ -132,6 +133,8 @@ class MainWindow(QMainWindow):
         bar.setMovable(False)
         self.addToolBar(bar)
         self.action(bar, "Open", self.open_file, "Ctrl+O")
+        self.action(bar, "Open Project", self.open_project, "Ctrl+Shift+O")
+        self.action(bar, "Save Project", self.save_project, "Ctrl+Alt+S")
         self.action(bar, "Save Image", self.save_image, "Ctrl+S")
         self.action(bar, "Export PDF", self.export_pdf, "Ctrl+Shift+S")
         bar.addSeparator()
@@ -168,6 +171,61 @@ class MainWindow(QMainWindow):
         dock.setMinimumWidth(220)
         self.addDockWidget(Qt.RightDockWidgetArea, dock)
         self.layers_list.itemDoubleClicked.connect(self.edit_selected_text)
+
+    def open_project(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open PixelForge project", "", "PixelForge project (*.pfx)"
+        )
+        if not path:
+            return
+        try:
+            image, restored_layers = load_project(path)
+        except Exception as exc:
+            QMessageBox.warning(self, "Project open failed", str(exc))
+            return
+
+        if self.current_pdf is not None:
+            self.current_pdf.close()
+        self.current_pdf = None
+        self.current_path = None
+        self.pdf_page_edits.clear()
+        self.displayed_pdf_page_index = None
+        self.pdf_page_index = 0
+        self.page_count = 0
+        self.set_base_pixmap(QPixmap.fromImage(image))
+        for item in restored_layers:
+            self.scene.addItem(item)
+            if isinstance(item, QGraphicsTextItem):
+                label = "Text: " + item.toPlainText()[:24]
+            elif isinstance(item, QGraphicsPathItem):
+                label = "Brush / Eraser path"
+            elif isinstance(item, QGraphicsEllipseItem):
+                label = "Ellipse"
+            else:
+                label = "Rectangle / Whiteout"
+            self.register_layer(item, label)
+        self.setWindowTitle(f"PixelForge Studio — {Path(path).name}")
+        self.statusBar().showMessage(f"Opened project {path}")
+
+    def save_project(self):
+        if not self.base_item:
+            QMessageBox.information(self, "Save project", "Open an image or PDF page first.")
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save PixelForge project", "edited.pfx", "PixelForge project (*.pfx)"
+        )
+        if not path:
+            return
+        if Path(path).suffix.lower() != ".pfx":
+            path += ".pfx"
+        try:
+            base_image = self.base_item.pixmap().toImage()
+            write_project(path, base_image, self.layers)
+        except Exception as exc:
+            QMessageBox.warning(self, "Project save failed", str(exc))
+            return
+        self.setWindowTitle(f"PixelForge Studio — {Path(path).name}")
+        self.statusBar().showMessage(f"Saved editable project {path}")
 
     def open_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Open image or PDF", "",
