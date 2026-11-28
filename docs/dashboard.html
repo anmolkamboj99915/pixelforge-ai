@@ -32,7 +32,7 @@
   </header>
   <section class="grid" aria-label="Project metrics">
     <article class="card"><div class="label">CI pipeline</div><div class="value" id="ci-status">Loading…</div><div class="hint" id="ci-detail">Checking latest workflow run</div></article>
-    <article class="card"><div class="label">Automated regression tests</div><div class="value">6</div><div class="hint">3 OCR checks + 3 multi-page PDF export checks</div></article>
+    <article class="card"><div class="label">Automated regression tests</div><div class="value">8</div><div class="hint">3 OCR + 3 PDF export + 2 editable project file checks</div></article>
     <article class="card"><div class="label">Runtime GUI validation</div><div class="value">Pending</div><div class="hint">Windows desktop interaction tests remain</div></article>
     <article class="card"><div class="label">Default branch</div><div class="value">main</div><div class="hint">Public GitHub repository</div></article>
   </section>
@@ -42,12 +42,12 @@
     <div class="row"><span>Annotations, text overlays and whiteout</span><span class="status ok">Implemented · runtime pending</span></div>
     <div class="row"><span>OCR on selected PDF page</span><span class="status ok">Fix committed · tests added</span></div>
     <div class="row"><span>Undo / redo, crop, rotate and flip</span><span class="status warn">Implemented · regression testing pending</span></div>
-    <div class="row"><span>Multi-page PDF export with original page dimensions</span><span class="status ok">Implemented · CI passed</span></div>
+    <div class="row"><span>Multi-page PDF export with original page dimensions</span><span class="status ok">Implemented · CI passed</span></div>\n    <div class="row"><span>Editable .pfx project save/open with overlay restoration</span><span class="status ok">Implemented · CI passed</span></div>
     
     <div class="row"><span>AI inpainting and automatic font matching</span><span class="status bad">Roadmap</span></div>
   </div></section>
   <section class="section"><h2>Latest repository activity</h2><div class="card"><div class="label">Latest commit</div><div id="commit-title" class="value" style="font-size:18px">Loading…</div><div id="commit-meta" class="hint">Reading public GitHub metadata</div></div></section>
-  <section class="section"><div class="note"><strong>Validation note:</strong> A successful CI run checks dependency installation, Python compilation, module imports and the OCR unit tests. It does not prove that the Windows GUI, Tesseract installation, PDF rendering or export workflow works end-to-end.</div></section>
+  <section class="section"><div class="note"><strong>Validation note:</strong> A successful CI run checks dependency installation, Python compilation, module imports, OCR, PDF export and editable project serialization tests. It does not prove that the Windows GUI, Tesseract installation, PDF rendering or export workflow works end-to-end.</div></section>
   <footer>Live GitHub metadata is loaded from the public GitHub API. Feature statuses are maintained in this dashboard source. Last page refresh: <span id="refreshed">—</span>.</footer>
 </main>
 <script>
