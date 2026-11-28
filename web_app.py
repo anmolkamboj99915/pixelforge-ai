@@ -62,6 +62,7 @@ async def open_document(file: UploadFile = File(...)):
                 if doc.is_encrypted and not doc.authenticate(""):
                     raise HTTPException(400,"Password-protected PDFs are not supported.")
                 if not len(doc): raise HTTPException(400,"The PDF has no pages.")
+                if len(doc)>100: raise HTTPException(413,"PDFs are limited to 100 pages.")
                 page=doc[0]; pix=page.get_pixmap(matrix=fitz.Matrix(1.7,1.7),alpha=False)
                 image=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
                 if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
@@ -78,6 +79,7 @@ async def render_pdf_page(file: UploadFile=File(...), page_index: int=Form(...))
     try:
         with fitz.open(stream=data,filetype="pdf") as doc:
             if doc.is_encrypted and not doc.authenticate(""): raise HTTPException(400,"Password-protected PDFs are not supported.")
+            if len(doc)>100: raise HTTPException(413,"PDFs are limited to 100 pages.")
             if page_index<0 or page_index>=len(doc): raise HTTPException(400,"PDF page number is out of range.")
             page=doc[page_index]; pix=page.get_pixmap(matrix=fitz.Matrix(1.7,1.7),alpha=False)
             image=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
@@ -119,23 +121,37 @@ async def export_pdf(file:UploadFile=File(...), edited_pages:str=Form(...)):
     try:
         edits=json.loads(edited_pages)
         if not isinstance(edits,dict) or len(edits)>100: raise ValueError("Expected at most 100 edited page images.")
-        with fitz.open(stream=source,filetype="pdf") as original:
-            if original.is_encrypted and not original.authenticate(""): raise HTTPException(400,"Password-protected PDFs are not supported.")
-            output=fitz.open()
-            try:
-                for index,page in enumerate(original):
-                    encoded=edits.get(str(index))
-                    if encoded:
-                        if "," in encoded: encoded=encoded.split(",",1)[1]
-                        image_bytes=base64.b64decode(encoded,validate=True)
-                        if len(image_bytes)>MAX_UPLOAD: raise HTTPException(413,"An edited page image is too large.")
-                    else:
-                        pix=page.get_pixmap(matrix=fitz.Matrix(1.7,1.7),alpha=False); image_bytes=pix.tobytes("png")
-                    new_page=output.new_page(width=page.rect.width,height=page.rect.height)
-                    new_page.insert_image(new_page.rect,stream=image_bytes,keep_proportion=False)
-                buffer=io.BytesIO(); output.save(buffer,garbage=4,deflate=True)
-                return Response(buffer.getvalue(),media_type="application/pdf",headers={"Content-Disposition":'attachment; filename="pixelforge-edited.pdf"'})
-            finally: output.close()
+        output=fitz.open()
+        try:
+            if source[:5] == b"%PDF-":
+                original=fitz.open(stream=source,filetype="pdf")
+                try:
+                    if original.is_encrypted and not original.authenticate(""): raise HTTPException(400,"Password-protected PDFs are not supported.")
+                    if len(original)>100: raise HTTPException(413,"PDFs are limited to 100 pages.")
+                    for index,page in enumerate(original):
+                        encoded=edits.get(str(index))
+                        if encoded:
+                            if "," in encoded: encoded=encoded.split(",",1)[1]
+                            image_bytes=base64.b64decode(encoded,validate=True)
+                            if len(image_bytes)>MAX_UPLOAD: raise HTTPException(413,"An edited page image is too large.")
+                        else:
+                            pix=page.get_pixmap(matrix=fitz.Matrix(1.7,1.7),alpha=False); image_bytes=pix.tobytes("png")
+                        new_page=output.new_page(width=page.rect.width,height=page.rect.height)
+                        new_page.insert_image(new_page.rect,stream=image_bytes,keep_proportion=False)
+                finally: original.close()
+            else:
+                image=image_from_bytes(source)
+                encoded=edits.get("0")
+                if encoded:
+                    if "," in encoded: encoded=encoded.split(",",1)[1]
+                    image_bytes=base64.b64decode(encoded,validate=True)
+                else:
+                    buffer=io.BytesIO(); image.save(buffer,format="PNG"); image_bytes=buffer.getvalue()
+                new_page=output.new_page(width=image.width*0.75,height=image.height*0.75)
+                new_page.insert_image(new_page.rect,stream=image_bytes,keep_proportion=False)
+            buffer=io.BytesIO(); output.save(buffer,garbage=4,deflate=True)
+            return Response(buffer.getvalue(),media_type="application/pdf",headers={"Content-Disposition":'attachment; filename="pixelforge-edited.pdf"'})
+        finally: output.close()
     except HTTPException: raise
     except Exception as exc: raise HTTPException(400,f"PDF export failed: {exc}") from exc
 
