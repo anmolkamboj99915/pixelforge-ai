@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QInputDialog, QColorDialog, QLabel, QVBoxLayout, QWidget, QPushButton,
     QHBoxLayout, QGraphicsItem, QDialog
 )
-from .ocr_tools import extract_text_boxes
+from .ocr_tools import extract_ocr_results
 from .pdf_export import export_pdf_with_overrides
 from .project_file import load_project, save_project as write_project
 
@@ -343,24 +343,36 @@ class MainWindow(QMainWindow):
     def run_ocr(self):
         if not self.base_item:
             return
+        if self.current_path is None:
+            QMessageBox.information(self, "OCR", "OCR requires an opened image or PDF source file.")
+            return
         try:
-            boxes = extract_text_boxes(self.current_path, self.pdf_page_index)
-            if not boxes:
-                QMessageBox.information(self, "OCR", "No text detected.")
+            results_data = extract_ocr_results(self.current_path, self.pdf_page_index)
+            if not results_data:
+                QMessageBox.information(self, "OCR", "No text detected above the confidence threshold.")
                 return
             dialog = QDialog(self)
-            dialog.setWindowTitle("OCR text detection")
-            dialog.resize(620, 420)
+            dialog.setWindowTitle("Structured OCR results")
+            dialog.resize(760, 520)
             layout = QVBoxLayout(dialog)
-            layout.addWidget(QLabel("Select a detected word to insert it as an editable overlay:"))
+            layout.addWidget(QLabel(
+                "Detected paragraphs, lines and words. Confidence is Tesseract's word score; "
+                "group scores are averages. Select a result to insert it as editable text."
+            ))
             results = QListWidget()
-            for text, x, y in boxes:
-                row = QListWidgetItem(f"{text} (x={x}, y={y})")
-                row.setData(Qt.UserRole, (text, x, y))
+            for item in results_data:
+                x, y, width, height = item["bbox"]
+                label = (
+                    f"[{item['type'].upper()}] {item['text']}  ·  "
+                    f"{item['confidence']:.1f}%  ·  "
+                    f"x={x}, y={y}, w={width}, h={height}"
+                )
+                row = QListWidgetItem(label)
+                row.setData(Qt.UserRole, item)
                 results.addItem(row)
             layout.addWidget(results)
             buttons = QHBoxLayout()
-            add_button = QPushButton("Add selected text layer")
+            add_button = QPushButton("Insert selected text layer")
             close_button = QPushButton("Close")
             buttons.addWidget(add_button)
             buttons.addWidget(close_button)
@@ -374,17 +386,20 @@ class MainWindow(QMainWindow):
     def add_ocr_selection(self, row, dialog):
         if row is None:
             return
-        text, x, y = row.data(Qt.UserRole)
+        result = row.data(Qt.UserRole)
+        text = result["text"]
+        x, y, width, height = result["bbox"]
         self.push_undo()
         item = QGraphicsTextItem(text)
         item.setDefaultTextColor(QColor("#202020"))
-        item.setFont(QFont("Arial", 18))
+        font = QFont("Arial")
+        font.setPixelSize(max(8, min(240, int(height * 0.85))))
+        item.setFont(font)
         item.setPos(float(x), float(y))
         item.setTextInteractionFlags(Qt.TextEditorInteraction)
         self.scene.addItem(item)
-        self.register_layer(item, "OCR: " + text[:24])
+        self.register_layer(item, f"OCR {result['type']}: " + text[:24])
         dialog.accept()
-
     def render_scene(self):
         if not self.base_item:
             return None
