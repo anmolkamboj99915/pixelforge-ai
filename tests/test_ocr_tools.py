@@ -81,10 +81,11 @@ class PDFExportTests(unittest.TestCase):
                 self.assertEqual((result[0].rect.width, result[0].rect.height), (200, 300))
                 self.assertEqual((result[1].rect.width, result[1].rect.height), (400, 250))
                 self.assertEqual((result[2].rect.width, result[2].rect.height), (150, 500))
-                rendered = result[1].get_pixmap()
-                self.assertGreater(rendered.samples[0], 200)
-                self.assertLess(rendered.samples[1], 30)
-                self.assertLess(rendered.samples[2], 30)
+                rendered = result[1].get_pixmap(colorspace=fitz.csRGB, alpha=False)
+                center = ((rendered.height // 2) * rendered.width + rendered.width // 2) * rendered.n
+                self.assertGreater(rendered.samples[center], 200)
+                self.assertLess(rendered.samples[center + 1], 30)
+                self.assertLess(rendered.samples[center + 2], 30)
 
     def test_refuses_to_overwrite_source_pdf(self):
         with tempfile.TemporaryDirectory() as temp_dir:
