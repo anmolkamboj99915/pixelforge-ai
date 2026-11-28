@@ -32,7 +32,10 @@ jobs:
       - name: Compile Python source
         run: python -m compileall -q main.py pixelforge
       - name: Run OCR unit tests
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m unittest discover -s tests -p "test_ocr_tools.py" -v
+          python -m unittest discover -s tests -p "test_main_window.py" -v
+          python -m unittest discover -s tests -p "test_project_file.py" -v
       - name: Import application modules
         run: |
           python -c "import fitz, PIL, pytesseract; from pixelforge.main_window import MainWindow; print('PixelForge imports OK')"
