@@ -270,7 +270,7 @@ class MainWindow(QMainWindow):
         if not self.base_item:
             return
         try:
-            boxes = extract_text_boxes(self.current_path)
+            boxes = extract_text_boxes(self.current_path, self.pdf_page_index)
             if not boxes:
                 QMessageBox.information(self, "OCR", "No text detected.")
                 return
@@ -301,8 +301,6 @@ class MainWindow(QMainWindow):
         if row is None:
             return
         text, x, y = row.data(Qt.UserRole)
-        if self.current_path and self.current_path.suffix.lower() == ".pdf":
-            x, y = x / 2, y / 2
         self.push_undo()
         item = QGraphicsTextItem(text)
         item.setDefaultTextColor(QColor("#202020"))
