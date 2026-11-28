@@ -136,7 +136,7 @@ class OCRToolsTests(unittest.TestCase):
     def test_real_tesseract_reads_generated_sample_text(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             image_path = Path(temp_dir) / "real-ocr.png"
-            image = Image.new("RGB", (900, 180), "white")
+            image = Image.new("RGB", (1400, 180), "white")
             draw = ImageDraw.Draw(image)
             font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
             if not Path(font_path).exists():
