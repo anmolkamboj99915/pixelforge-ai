@@ -38,15 +38,15 @@ def _pen_to_dict(pen):
     return {
         "color": pen.color().name(QColor.HexArgb),
         "width": pen.widthF(),
-        "style": int(pen.style()),
-        "cap": int(pen.capStyle()),
-        "join": int(pen.joinStyle()),
+        "style": pen.style().value,
+        "cap": pen.capStyle().value,
+        "join": pen.joinStyle().value,
     }
 
 
 def _brush_to_dict(brush):
     return {
-        "style": int(brush.style()),
+        "style": brush.style().value,
         "color": brush.color().name(QColor.HexArgb),
     }
 
