@@ -36,7 +36,7 @@ def _float_value(data, key, index, default=0.0):
 
 def _script_kind(text):
     """Classify Devanagari versus Latin text without guessing its meaning."""
-    has_devanagari = any("\\u0900" <= char <= "\\u097f" for char in text)
+    has_devanagari = any("\u0900" <= char <= "\u097f" for char in text)
     has_latin = any("a" <= char.lower() <= "z" for char in text)
     if has_devanagari and has_latin:
         return "mixed"
@@ -91,6 +91,23 @@ def _ocr_variants(image):
     )
     variants.append(("adaptive", adaptive))
     return variants, scale
+
+
+def _ocr_tiles(image):
+    """Return overlapping source-image regions for small headline/body text."""
+    width, height = image.size
+    if max(width, height) < 900 or min(width, height) < 420:
+        return []
+    overlap_x = int(width * 0.10)
+    overlap_y = int(height * 0.10)
+    mid_x, mid_y = width // 2, height // 2
+    boxes = [
+        (0, 0, min(width, mid_x + overlap_x), min(height, mid_y + overlap_y)),
+        (max(0, mid_x - overlap_x), 0, width, min(height, mid_y + overlap_y)),
+        (0, max(0, mid_y - overlap_y), min(width, mid_x + overlap_x), height),
+        (max(0, mid_x - overlap_x), max(0, mid_y - overlap_y), width, height),
+    ]
+    return [(image.crop(box), box[0], box[1]) for box in boxes]
 
 
 def _build_groups(words):
@@ -154,36 +171,46 @@ def extract_ocr_results(path, page_index=0, min_confidence=20, pdf_scale=1.7, la
     variants, scale = _ocr_variants(image)
     languages = ["eng", "hin", "eng+hin"] if lang == "eng+hin" else [lang]
     candidates = []
-    for variant_name, variant in variants:
-        for language in languages:
-            for psm in (6, 11):
-                config = f"--oem 1 --psm {psm}"
-                data = pytesseract.image_to_data(
-                    variant, lang=language, config=config, output_type=pytesseract.Output.DICT
-                )
-                for index, raw_text in enumerate(data.get("text", [])):
-                    text = str(raw_text).strip()
-                    confidence = _float_value(data, "conf", index, -1.0)
-                    if not text or confidence < 0:
-                        continue
-                    x = _int_value(data, "left", index)
-                    y = _int_value(data, "top", index)
-                    width = _int_value(data, "width", index)
-                    height = _int_value(data, "height", index)
-                    if width <= 0 or height <= 0:
-                        continue
-                    bbox = [int(round(v / scale)) for v in (x, y, width, height)]
-                    bbox[2] = max(1, bbox[2])
-                    bbox[3] = max(1, bbox[3])
-                    candidates.append({
-                        "type": "word", "text": text, "confidence": confidence,
-                        "bbox": bbox, "font_height": bbox[3], "language": language,
-                        "ocr_pass": f"{variant_name}/psm{psm}",
-                        "hierarchy": {"block": _int_value(data, "block_num", index),
-                                      "paragraph": _int_value(data, "par_num", index),
-                                      "line": _int_value(data, "line_num", index),
-                                      "word": _int_value(data, "word_num", index)},
-                    })
+    regions = [(image, 0, 0, "full")]
+    regions.extend((tile, x, y, f"tile{index + 1}") for index, (tile, x, y) in enumerate(_ocr_tiles(image)))
+    for region_image, offset_x, offset_y, region_name in regions:
+        region_variants, region_scale = _ocr_variants(region_image)
+        # Full-page OCR gets layout and sparse-text modes. Cropped regions use
+        # a focused block mode to improve small headline recognition efficiently.
+        for variant_name, variant in region_variants:
+            for language in languages:
+                page_modes = (6, 11) if region_name == "full" else (6,)
+                for psm in page_modes:
+                    config = f"--oem 1 --psm {psm}"
+                    data = pytesseract.image_to_data(
+                        variant, lang=language, config=config, output_type=pytesseract.Output.DICT
+                    )
+                    for index, raw_text in enumerate(data.get("text", [])):
+                        text = str(raw_text).strip()
+                        confidence = _float_value(data, "conf", index, -1.0)
+                        if not text or confidence < 0:
+                            continue
+                        x = _int_value(data, "left", index)
+                        y = _int_value(data, "top", index)
+                        width = _int_value(data, "width", index)
+                        height = _int_value(data, "height", index)
+                        if width <= 0 or height <= 0:
+                            continue
+                        bbox = [
+                            int(round(x / region_scale + offset_x)),
+                            int(round(y / region_scale + offset_y)),
+                            max(1, int(round(width / region_scale))),
+                            max(1, int(round(height / region_scale))),
+                        ]
+                        candidates.append({
+                            "type": "word", "text": text, "confidence": confidence,
+                            "bbox": bbox, "font_height": bbox[3], "language": language,
+                            "ocr_pass": f"{region_name}/{variant_name}/psm{psm}",
+                            "hierarchy": {"block": _int_value(data, "block_num", index),
+                                          "paragraph": _int_value(data, "par_num", index),
+                                          "line": _int_value(data, "line_num", index),
+                                          "word": _int_value(data, "word_num", index)},
+                        })
 
     # Merge duplicate boxes from preprocessing/language passes. Keep the strongest
     # candidate, but preserve distinct adjacent words even when their boxes touch.
