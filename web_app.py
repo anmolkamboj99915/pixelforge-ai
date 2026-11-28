@@ -30,7 +30,7 @@ async def health():
         ocr_ready = bool(pytesseract.get_tesseract_version())
     except Exception:
         ocr_ready = False
-    return {"status":"ok","app":"PixelForge Studio","version":app.version,"ocr":ocr_ready}
+    return {"status":"ok","app":"PixelForge Studio","version":app.version,"ocr":ocr_ready,"super_resolution":_get_superres_engine() is not None}
 
 async def read_upload(file: UploadFile) -> bytes:
     data = await file.read(MAX_UPLOAD + 1)
@@ -307,4 +307,4 @@ async def export_pdf(file:UploadFile=File(...), edited_pages:str=Form(...)):
 
 @app.get("/api/info")
 async def info():
-    return {"features":["image-and-pdf","canvas-annotations","crop","rotate","flip","text-overlay","ocr-word-line-paragraph","opencv-inpainting","undo-redo","png-jpeg-export","multi-page-pdf-export"],"limits":{"upload_mb":25,"image_megapixels":40,"pdf_pages":100}}
+    return {"features":["image-and-pdf","canvas-annotations","crop","rotate","flip","text-overlay","ocr-word-line-paragraph","opencv-inpainting","undo-redo","png-jpeg-export","multi-page-pdf-export","fsrcnn-super-resolution-x2-x4","face-aware-enhancement","old-photo-restoration"],"limits":{"upload_mb":25,"image_megapixels":40,"pdf_pages":100}}
