@@ -96,6 +96,16 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.headers["x-enhancement-method"], "opencv-classical")
         self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
 
+    def test_deblur_returns_image_with_original_dimensions(self):
+        response = self.client.post(
+            "/api/enhance",
+            data={"mode": "deblur", "strength": "60"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-enhancement-mode"], "deblur")
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
+
     def test_upscale_doubles_dimensions(self):
         response = self.client.post(
             "/api/enhance",
