@@ -110,6 +110,17 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
         <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:10px">Text is rendered onto the canvas before export.</p>
       </section>
       <section class="panel-section">
+        <h3 class="section-title">Photo Enhance <small>RESTORE</small></h3>
+        <p class="hint">Improve clarity, contrast and noise; compare against the original.</p>
+        <div class="doc-actions"><button id="autoEnhance" class="action-btn">✧ Auto enhance</button><button id="compareEnhance" disabled>↔ Compare original</button></div>
+        <div class="tool-grid" style="margin-top:8px">
+          <button id="enhanceSharp">Sharpen</button><button id="enhanceDenoise">Denoise</button>
+          <button id="enhanceLight">Low-light</button><button id="enhance2x">Upscale 2×</button>
+        </div>
+        <label class="hint" for="enhanceStrength">Enhancement strength</label><input id="enhanceStrength" type="range" min="0" max="100" value="60" style="width:100%">
+        <p class="hint" id="enhanceNote">Classical enhancement cannot recover details that were never captured.</p>
+      </section>
+      <section class="panel-section">
         <h3 class="section-title">History <small>05</small></h3>
         <div class="doc-actions"><button id="undo">↶ Undo</button><button id="redo">↷ Redo</button></div>
       </section>
@@ -166,6 +177,35 @@ function transform(mode){if(!canvas.width)return;snapshot();const tmp=document.c
 $('rotate').onclick=()=>transform('rotate');$('flipH').onclick=()=>transform('flipH');$('flipV').onclick=()=>transform('flipV');$('fit').onclick=()=>canvas.scrollIntoView({block:'center',behavior:'smooth'});
 $('addText').onclick=()=>{if(!canvas.width)return toast('Open a document first');const text=prompt('Text to add:');if(!text)return;snapshot();const x=Number(prompt('Horizontal position (px)',String(Math.round(canvas.width*.08))))||0,y=Number(prompt('Vertical position (px)',String(Math.round(canvas.height*.12))))||0,size=Math.max(6,Math.min(200,Number($('fontSize').value)||28));ctx.fillStyle=$('color').value;ctx.font=size+'px Arial';ctx.textBaseline='top';text.split('\n').forEach((line,i)=>ctx.fillText(line,x,y+i*size*1.2))};
 $('undo').onclick=()=>{if(!history.length)return;redoStack.push(canvas.toDataURL('image/png'));restore(history.pop())};$('redo').onclick=()=>{if(!redoStack.length)return;history.push(canvas.toDataURL('image/png'));restore(redoStack.pop())};document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();$('undo').click()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();$('redo').click()}});
+let enhancementBefore=null, enhancementAfter=null, showingEnhancementBefore=false;
+async function runEnhancement(mode, scale=2){
+ if(!canvas.width)return toast('Open an image or PDF page first');
+ $('autoEnhance').disabled=true;
+ try{
+  const before=canvas.toDataURL('image/png'),f=new FormData();
+  f.append('file',await canvasFile(),'enhance-input.png');f.append('mode',mode);
+  f.append('scale',String(scale));f.append('strength',$('enhanceStrength').value);
+  const r=await api('/api/enhance',f),blob=await r.blob();
+  enhancementBefore=before;snapshot();await loadBlob(blob);enhancementAfter=canvas.toDataURL('image/png');
+  $('compareEnhance').disabled=false;$('compareEnhance').textContent='↔ Show original';
+  showingEnhancementBefore=false;
+  $('enhanceNote').textContent=mode==='upscale'?'Lanczos 2× enlargement; it does not create genuine missing detail.':'Applied '+mode+' enhancement. Compare before exporting.';
+  toast('Enhancement applied — compare before exporting');
+ }catch(e){toast('Enhancement failed: '+e.message)}
+ finally{$('autoEnhance').disabled=false}
+}
+$('autoEnhance').onclick=()=>runEnhancement('auto');
+$('enhanceSharp').onclick=()=>runEnhancement('sharpen');
+$('enhanceDenoise').onclick=()=>runEnhancement('denoise');
+$('enhanceLight').onclick=()=>runEnhancement('lowlight');
+$('enhance2x').onclick=()=>runEnhancement('upscale',2);
+$('compareEnhance').onclick=async()=>{
+ if(!enhancementBefore||!enhancementAfter)return;
+ showingEnhancementBefore=!showingEnhancementBefore;
+ const data=showingEnhancementBefore?enhancementBefore:enhancementAfter;
+ await loadBlob(await (await fetch(data)).blob());
+ $('compareEnhance').textContent=showingEnhancementBefore?'↔ Show enhanced':'↔ Show original';
+};
 function canvasFile(){return new Promise(resolve=>canvas.toBlob(resolve,'image/png'))}
 $('ocr').onclick=async()=>{if(!canvas.width)return toast('Open a document first');$('ocr').disabled=true;try{const f=new FormData();f.append('file',await canvasFile(),'current.png');f.append('min_confidence','35');f.append('lang',$('ocrLang').value);const r=await api('/api/ocr',f),j=await r.json();ocrResults=j.results||[];selectedOCR=null;directEditEnabled=false;$('directEdit').disabled=!ocrResults.some(x=>x.type==='line');$('directEdit').textContent='✎ Direct Edit: Off';renderOCR();toast(ocrResults.filter(x=>x.type==='line').length+' editable text lines detected')}catch(e){toast(e.message)}finally{$('ocr').disabled=false}};
 function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
