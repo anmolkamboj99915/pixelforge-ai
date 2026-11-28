@@ -115,6 +115,26 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(Image.open(io.BytesIO(response.content)).size, (320, 200))
 
+    def test_face_enhance_returns_image_and_face_count(self):
+        response = self.client.post(
+            "/api/enhance",
+            data={"mode": "face", "strength": "60"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("x-face-count", response.headers)
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
+
+    def test_old_photo_restore_returns_image(self):
+        response = self.client.post(
+            "/api/enhance",
+            data={"mode": "oldphoto", "strength": "60"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-enhancement-mode"], "oldphoto")
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
+
     def test_upscale_rejects_output_over_pixel_limit(self):
         response = self.client.post(
             "/api/enhance",
