@@ -120,12 +120,91 @@ async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form
     output=rgb.copy(); output[top:bottom,left:right]=cv2.cvtColor(restored,cv2.COLOR_BGR2RGB)
     return png_response(Image.fromarray(output))
 
+_SUPERRES_MODEL = BASE_DIR / "models" / "FSRCNN_x2.pb"
+_SUPERRES_ENGINE = None
+
+def _get_superres_engine():
+    global _SUPERRES_ENGINE
+    if _SUPERRES_ENGINE is not None:
+        return _SUPERRES_ENGINE
+    if not _SUPERRES_MODEL.is_file() or not hasattr(cv2, "dnn_superres"):
+        return None
+    try:
+        engine = cv2.dnn_superres.DnnSuperResImpl_create()
+        engine.readModel(str(_SUPERRES_MODEL))
+        engine.setModel("fsrcnn", 2)
+        _SUPERRES_ENGINE = engine
+        return engine
+    except Exception:
+        return None
+
+def _upscale_fsrcnn(image_bgr: np.ndarray, scale: int) -> tuple[np.ndarray, str]:
+    engine = _get_superres_engine()
+    if engine is None:
+        width, height = image_bgr.shape[1], image_bgr.shape[0]
+        result = cv2.resize(image_bgr, (width * scale, height * scale), interpolation=cv2.INTER_LANCZOS4)
+        return result, "lanczos-fallback-model-unavailable"
+    result = engine.upsample(image_bgr)
+    if scale == 4:
+        result = engine.upsample(result)
+    return result, "fsrcnn-pretrained-neural-model"
+
+def _enhance_faces(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, int]:
+    height, width = image_bgr.shape[:2]
+    max_side = 1600
+    factor = min(1.0, max_side / max(height, width))
+    detection_image = cv2.resize(image_bgr, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA) if factor < 1 else image_bgr
+    cascade_path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+    detector = cv2.CascadeClassifier(str(cascade_path))
+    if detector.empty():
+        return image_bgr, 0
+    gray = cv2.cvtColor(detection_image, cv2.COLOR_BGR2GRAY)
+    faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=4, minSize=(24, 24))
+    output = image_bgr.copy()
+    for fx, fy, fw, fh in faces:
+        x, y, w, h = [int(round(v / factor)) for v in (fx, fy, fw, fh)]
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(width, x + w), min(height, y + h)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        roi = output[y0:y1, x0:x1]
+        denoised = cv2.bilateralFilter(roi, 5, 24 + amount * 35, 24 + amount * 35)
+        softened = cv2.GaussianBlur(denoised, (0, 0), 0.8)
+        sharpened = cv2.addWeighted(denoised, 1.0 + amount * 0.8, softened, -amount * 0.8, 0)
+        output[y0:y1, x0:x1] = sharpened
+    return output, len(faces)
+
+def _restore_old_photo(image_bgr: np.ndarray, amount: float) -> np.ndarray:
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    denoise_strength = 4 + int(amount * 7)
+    restored = cv2.fastNlMeansDenoisingColored(image_bgr, None, denoise_strength, denoise_strength, 7, 21)
+    # Detect only narrow, high-contrast line defects; skip broad masks to protect photo detail.
+    restored_gray = cv2.cvtColor(restored, cv2.COLOR_BGR2GRAY)
+    horizontal = cv2.getStructuringElement(cv2.MORPH_RECT, (17, 1))
+    vertical = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 17))
+    h_defects = cv2.morphologyEx(restored_gray, cv2.MORPH_BLACKHAT, horizontal)
+    v_defects = cv2.morphologyEx(restored_gray, cv2.MORPH_BLACKHAT, vertical)
+    mask = cv2.bitwise_or(cv2.threshold(h_defects, 26, 255, cv2.THRESH_BINARY)[1],
+                          cv2.threshold(v_defects, 26, 255, cv2.THRESH_BINARY)[1])
+    mask = cv2.dilate(mask, np.ones((2, 2), np.uint8), iterations=1)
+    if float(np.count_nonzero(mask)) / mask.size <= 0.018:
+        restored = cv2.inpaint(restored, mask, 2, cv2.INPAINT_TELEA)
+    lab = cv2.cvtColor(restored, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+    l = cv2.createCLAHE(clipLimit=1.4 + amount * 1.6, tileGridSize=(8, 8)).apply(l)
+    restored = cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2BGR)
+    if len(image_bgr.shape) == 3 and np.std(gray) > 2:
+        hsv = cv2.cvtColor(restored, cv2.COLOR_BGR2HSV)
+        hsv[:, :, 1] = np.clip(hsv[:, :, 1].astype(np.float32) * (1.0 + amount * 0.16), 0, 255).astype(np.uint8)
+        restored = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    return restored
+
 @app.post("/api/enhance")
 async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), scale: int = Form(2), strength: int = Form(60)):
-    """Classical photo enhancement; does not invent missing image detail."""
+    """Apply classical restoration or the bundled pretrained FSRCNN x2 model."""
     data = await read_upload(file)
     image = image_from_bytes(data)
-    if mode not in {"auto", "sharpen", "denoise", "lowlight", "upscale", "deblur"}:
+    if mode not in {"auto", "sharpen", "denoise", "lowlight", "upscale", "deblur", "face", "oldphoto"}:
         raise HTTPException(400, "Unsupported enhancement mode.")
     if scale not in {2, 4}:
         raise HTTPException(400, "Upscale factor must be 2 or 4.")
@@ -133,6 +212,9 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
         raise HTTPException(400, "Enhancement strength must be between 0 and 100.")
     amount = strength / 100.0
     bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
+    method = "opencv-classical"
+    extra_headers = {}
+
     if mode in {"auto", "denoise"}:
         h = 3 + int(amount * 5)
         bgr = cv2.fastNlMeansDenoisingColored(bgr, None, h, h, 7, 21)
@@ -145,7 +227,6 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
             lut = np.array([min(255, round(((i / 255.0) ** 0.72) * 255)) for i in range(256)], dtype=np.uint8)
             bgr = cv2.LUT(bgr, lut)
     if mode == "deblur":
-        # Richardson-Lucy deconvolution on luminance; conservative blend limits ringing.
         lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
         luminance, chroma_a, chroma_b = cv2.split(lab)
         source = luminance.astype(np.float32) / 255.0
@@ -168,13 +249,20 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
         blurred = cv2.GaussianBlur(bgr, (0, 0), 1.15)
         factor = (0.65 if mode == "auto" else 0.9) + amount * 1.1
         bgr = cv2.addWeighted(bgr, 1.0 + factor, blurred, -factor, 0)
-    output = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
     if mode == "upscale":
-        new_size = (output.width * scale, output.height * scale)
+        new_size = (image.width * scale, image.height * scale)
         if new_size[0] * new_size[1] > MAX_PIXELS:
             raise HTTPException(413, "Upscaled image would exceed the 40 megapixel output limit.")
-        output = output.resize(new_size, Image.Resampling.LANCZOS)
-    return png_response(output, {"X-Enhancement-Mode": mode, "X-Enhancement-Method": "opencv-classical", "X-Enhancement-Note": "non-generative restoration"})
+        bgr, method = _upscale_fsrcnn(bgr, scale)
+    elif mode == "face":
+        bgr, face_count = _enhance_faces(bgr, amount)
+        method = "haar-face-detection-and-local-enhancement"
+        extra_headers["X-Face-Count"] = str(face_count)
+    elif mode == "oldphoto":
+        bgr = _restore_old_photo(bgr, amount)
+        method = "opencv-old-photo-cleanup"
+    output = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+    return png_response(output, {"X-Enhancement-Mode": mode, "X-Enhancement-Method": method, "X-Enhancement-Note": "FSRCNN model output is inferred detail; face and old-photo modes use classical processing", **extra_headers})
 
 
 @app.post("/api/export/pdf")
