@@ -1,6 +1,6 @@
 from pathlib import Path
 import fitz
-from PySide6.QtCore import Qt, QPointF, QRectF
+from PySide6.QtCore import Qt, QPointF, QRectF, QBuffer, QIODevice
 from PySide6.QtGui import QAction, QImage, QPixmap, QColor, QFont, QPainter, QPen, QPainterPath, QTransform
 from PySide6.QtWidgets import (
     QMainWindow, QFileDialog, QMessageBox, QGraphicsView, QGraphicsScene,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QGraphicsItem, QDialog
 )
 from .ocr_tools import extract_text_boxes
+from .pdf_export import export_pdf_with_overrides
 
 
 class EditorView(QGraphicsView):
@@ -109,6 +110,8 @@ class MainWindow(QMainWindow):
         self.current_pdf = None
         self.pdf_page_index = 0
         self.page_count = 0
+        self.pdf_page_edits = {}
+        self.displayed_pdf_page_index = None
         self.layers = []
         self.undo_stack = []
         self.redo_stack = []
@@ -171,8 +174,12 @@ class MainWindow(QMainWindow):
             "Supported files (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp *.pdf)")
         if not path:
             return
+        if self.current_pdf is not None:
+            self.current_pdf.close()
         self.current_path = Path(path)
         self.current_pdf = None
+        self.pdf_page_edits.clear()
+        self.displayed_pdf_page_index = None
         self.pdf_page_index = 0
         if self.current_path.suffix.lower() == ".pdf":
             self.current_pdf = fitz.open(path)
@@ -189,10 +196,19 @@ class MainWindow(QMainWindow):
     def load_pdf_page(self, index):
         if not self.current_pdf or not 0 <= index < self.page_count:
             return
-        page = self.current_pdf[index]
-        pix = page.get_pixmap(matrix=fitz.Matrix(1.7, 1.7), alpha=False)
-        image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
+        if self.displayed_pdf_page_index is not None and self.base_item:
+            current_image = self.render_scene()
+            if current_image is not None:
+                self.pdf_page_edits[self.displayed_pdf_page_index] = current_image.copy()
+        self.pdf_page_index = index
+        if index in self.pdf_page_edits:
+            image = self.pdf_page_edits[index].copy()
+        else:
+            page = self.current_pdf[index]
+            pix = page.get_pixmap(matrix=fitz.Matrix(1.7, 1.7), alpha=False)
+            image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format_RGB888).copy()
         self.set_base_pixmap(QPixmap.fromImage(image))
+        self.displayed_pdf_page_index = index
         self.statusBar().showMessage(f"PDF page {index + 1} of {self.page_count}")
 
     def set_base_pixmap(self, pixmap, clear_history=True):
@@ -340,25 +356,41 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, "Export PDF", "edited.pdf", "PDF (*.pdf)")
         if not path:
             return
-        temp = Path(path).with_suffix(".pixelforge-temp.png")
-        image.save(str(temp), "PNG")
-        doc = fitz.open()
-        page = doc.new_page(width=image.width(), height=image.height())
-        page.insert_image(page.rect, filename=str(temp))
-        doc.save(path)
-        doc.close()
-        temp.unlink(missing_ok=True)
+        try:
+            if self.current_pdf is not None:
+                self.pdf_page_edits[self.pdf_page_index] = image.copy()
+                overrides = {}
+                for page_index, page_image in self.pdf_page_edits.items():
+                    buffer = QBuffer()
+                    buffer.open(QIODevice.WriteOnly)
+                    page_image.save(buffer, "PNG")
+                    overrides[page_index] = bytes(buffer.data())
+                    buffer.close()
+                export_pdf_with_overrides(self.current_path, path, overrides)
+            else:
+                temp = Path(path).with_suffix(".pixelforge-temp.png")
+                if not image.save(str(temp), "PNG"):
+                    raise RuntimeError("Could not render the edited page.")
+                doc = fitz.open()
+                try:
+                    page = doc.new_page(width=image.width(), height=image.height())
+                    page.insert_image(page.rect, filename=str(temp))
+                    doc.save(path)
+                finally:
+                    doc.close()
+                    temp.unlink(missing_ok=True)
+        except Exception as exc:
+            QMessageBox.warning(self, "PDF export failed", str(exc))
+            return
         self.statusBar().showMessage(f"Exported {path}")
 
     def previous_page(self):
         if self.current_pdf and self.pdf_page_index > 0:
-            self.pdf_page_index -= 1
-            self.load_pdf_page(self.pdf_page_index)
+            self.load_pdf_page(self.pdf_page_index - 1)
 
     def next_page(self):
         if self.current_pdf and self.pdf_page_index + 1 < self.page_count:
-            self.pdf_page_index += 1
-            self.load_pdf_page(self.pdf_page_index)
+            self.load_pdf_page(self.pdf_page_index + 1)
 
     def push_undo(self):
         image = self.render_scene()
