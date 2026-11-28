@@ -7,7 +7,7 @@ from unittest.mock import patch
 import fitz
 from PIL import Image, ImageDraw
 
-from pixelforge.ocr_tools import estimate_text_style, extract_ocr_results, extract_text_boxes
+from pixelforge.ocr_tools import estimate_text_style, extract_ocr_results, extract_text_boxes, inpaint_text_region
 from pixelforge.pdf_export import export_pdf_with_overrides
 
 
@@ -110,6 +110,27 @@ class OCRToolsTests(unittest.TestCase):
             Image.new("RGB", (40, 30), "white").save(image_path)
             with self.assertRaises(ValueError):
                 estimate_text_style(image_path, [50, 50, 10, 10])
+    def test_inpaint_text_region_reconstructs_solid_background_crop(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "inpaint.png"
+            image = Image.new("RGB", (80, 50), "#eeeeee")
+            ImageDraw.Draw(image).rectangle((25, 18, 45, 30), fill="#111111")
+            image.save(image_path)
+
+            restored, origin = inpaint_text_region(image_path, [25, 18, 21, 13], padding=4)
+
+        self.assertEqual(origin, (21, 14))
+        self.assertEqual(restored.size, (29, 21))
+        center = restored.getpixel((14, 10))
+        self.assertGreater(min(center), 180)
+
+    def test_inpaint_text_region_rejects_non_positive_box(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            image_path = Path(temp_dir) / "invalid-box.png"
+            Image.new("RGB", (40, 30), "white").save(image_path)
+            with self.assertRaises(ValueError):
+                inpaint_text_region(image_path, [5, 5, 0, 10])
+
     @patch("pixelforge.ocr_tools.pytesseract.image_to_data", return_value=OCR_DATA)
     def test_structured_ocr_filters_low_confidence_words(self, image_to_data):
         with tempfile.TemporaryDirectory() as temp_dir:
