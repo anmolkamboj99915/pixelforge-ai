@@ -174,6 +174,77 @@ def _enhance_faces(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, in
         output[y0:y1, x0:x1] = sharpened
     return output, len(faces)
 
+_COLORIZE_NET = None
+_COLORIZE_POINTS = None
+
+def _get_colorization_model():
+    global _COLORIZE_NET, _COLORIZE_POINTS
+    deploy = BASE_DIR / "models" / "colorization_deploy_v2.prototxt"
+    weights = BASE_DIR / "models" / "colorization_release_v2.caffemodel"
+    points_file = BASE_DIR / "models" / "pts_in_hull.npy"
+    if _COLORIZE_NET is not None:
+        return _COLORIZE_NET, _COLORIZE_POINTS
+    if not all(path.is_file() for path in (deploy, weights, points_file)):
+        return None, None
+    try:
+        points = np.load(str(points_file), allow_pickle=False).astype(np.float32)
+        net = cv2.dnn.readNetFromCaffe(str(deploy), str(weights))
+        class_layer = net.getLayerId("class8_ab")
+        regression_layer = net.getLayerId("conv8_313_rh")
+        net.getLayer(class_layer).blobs = [points.transpose().reshape(2, 313, 1, 1)]
+        net.getLayer(regression_layer).blobs = [np.full((1, 313), 2.606, dtype=np.float32)]
+        _COLORIZE_NET, _COLORIZE_POINTS = net, points
+        return net, points
+    except Exception:
+        return None, None
+
+def _colorize_photo(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, str]:
+    net, _ = _get_colorization_model()
+    if net is None:
+        raise HTTPException(503, "The pretrained colorization model is unavailable on this server.")
+    height, width = image_bgr.shape[:2]
+    scaled = image_bgr.astype(np.float32) / 255.0
+    lab = cv2.cvtColor(scaled, cv2.COLOR_BGR2LAB)
+    luminance = lab[:, :, 0]
+    resized = cv2.resize(luminance, (224, 224))
+    blob = cv2.dnn.blobFromImage(resized - 50.0)
+    net.setInput(blob)
+    predicted = net.forward()
+    ab = predicted[0].transpose(1, 2, 0)
+    ab = cv2.resize(ab, (width, height))
+    colorized_lab = np.concatenate((luminance[:, :, None], ab), axis=2)
+    colorized = cv2.cvtColor(colorized_lab, cv2.COLOR_LAB2BGR)
+    blended = cv2.addWeighted(scaled, 1.0 - amount, colorized, amount, 0)
+    return np.clip(blended * 255.0, 0, 255).astype(np.uint8), "zhang-colorization-caffe-model"
+
+def _repair_scratches(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, float]:
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    masks = []
+    for length in (15, 25, 41):
+        for kernel in (cv2.getStructuringElement(cv2.MORPH_RECT, (length, 1)),
+                       cv2.getStructuringElement(cv2.MORPH_RECT, (1, length))):
+            dark = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, kernel)
+            bright = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, kernel)
+            _, dark_mask = cv2.threshold(dark, 22 + int((1.0 - amount) * 15), 255, cv2.THRESH_BINARY)
+            _, bright_mask = cv2.threshold(bright, 22 + int((1.0 - amount) * 15), 255, cv2.THRESH_BINARY)
+            masks.extend((dark_mask, bright_mask))
+    mask = np.zeros_like(gray)
+    for candidate in masks:
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(candidate, 8)
+        for index in range(1, count):
+            x, y, w, h, area = stats[index]
+            long_side, short_side = max(w, h), max(1, min(w, h))
+            if area >= 8 and long_side >= 12 and long_side / short_side >= 3.5:
+                mask[labels == index] = 255
+    mask = cv2.dilate(mask, np.ones((2, 2), np.uint8), iterations=1)
+    ratio = float(np.count_nonzero(mask)) / mask.size
+    if ratio > 0.035:
+        raise HTTPException(422, "Too many possible scratch pixels detected; automatic repair was stopped to avoid damaging photo details.")
+    if ratio > 0:
+        repaired = cv2.inpaint(image_bgr, mask, 3.0 + amount * 2.0, cv2.INPAINT_TELEA)
+        return repaired, ratio
+    return image_bgr, 0.0
+
 def _restore_old_photo(image_bgr: np.ndarray, amount: float) -> np.ndarray:
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     denoise_strength = 4 + int(amount * 7)
@@ -204,7 +275,7 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
     """Apply classical restoration or the bundled pretrained FSRCNN x2 model."""
     data = await read_upload(file)
     image = image_from_bytes(data)
-    if mode not in {"auto", "sharpen", "denoise", "lowlight", "upscale", "deblur", "face", "oldphoto"}:
+    if mode not in {"auto", "sharpen", "denoise", "lowlight", "upscale", "deblur", "face", "oldphoto", "colorize", "scratch"}:
         raise HTTPException(400, "Unsupported enhancement mode.")
     if scale not in {2, 4}:
         raise HTTPException(400, "Upscale factor must be 2 or 4.")
@@ -261,6 +332,12 @@ async def enhance_image(file: UploadFile = File(...), mode: str = Form("auto"), 
     elif mode == "oldphoto":
         bgr = _restore_old_photo(bgr, amount)
         method = "opencv-old-photo-cleanup"
+    elif mode == "colorize":
+        bgr, method = _colorize_photo(bgr, amount)
+    elif mode == "scratch":
+        bgr, scratch_ratio = _repair_scratches(bgr, amount)
+        method = "opencv-morphology-and-inpainting"
+        extra_headers["X-Scratch-Pixel-Ratio"] = f"{scratch_ratio:.6f}"
     output = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
     return png_response(output, {"X-Enhancement-Mode": mode, "X-Enhancement-Method": method, "X-Enhancement-Note": "FSRCNN model output is inferred detail; face and old-photo modes use classical processing", **extra_headers})
 
@@ -307,4 +384,4 @@ async def export_pdf(file:UploadFile=File(...), edited_pages:str=Form(...)):
 
 @app.get("/api/info")
 async def info():
-    return {"features":["image-and-pdf","canvas-annotations","crop","rotate","flip","text-overlay","ocr-word-line-paragraph","opencv-inpainting","undo-redo","png-jpeg-export","multi-page-pdf-export","fsrcnn-super-resolution-x2-x4","face-aware-enhancement","old-photo-restoration"],"limits":{"upload_mb":25,"image_megapixels":40,"pdf_pages":100}}
+    return {"features":["image-and-pdf","canvas-annotations","crop","rotate","flip","text-overlay","ocr-word-line-paragraph","opencv-inpainting","undo-redo","png-jpeg-export","multi-page-pdf-export","fsrcnn-super-resolution-x2-x4","face-aware-enhancement","old-photo-restoration","pretrained-photo-colorization","automatic-scratch-repair"],"limits":{"upload_mb":25,"image_megapixels":40,"pdf_pages":100}}
