@@ -393,7 +393,7 @@ class MainWindow(QMainWindow):
         item = QGraphicsTextItem(text)
         item.setDefaultTextColor(QColor("#202020"))
         font = QFont("Arial")
-        font.setPixelSize(max(8, min(240, int(height * 0.85))))
+        font.setPixelSize(max(8, min(240, int(result.get("font_height", height) * 0.85))))
         item.setFont(font)
         item.setPos(float(x), float(y))
         item.setTextInteractionFlags(Qt.TextEditorInteraction)
