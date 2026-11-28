@@ -2,7 +2,7 @@
 
 [Open live project dashboard](https://anmolkamboj99915.github.io/pixelforge-ai/) · [![PixelForge CI](https://github.com/anmolkamboj99915/pixelforge-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/anmolkamboj99915/pixelforge-ai/actions/workflows/ci.yml)
 
-A local-first Windows desktop starter for image and PDF annotation/editing, built with Python and PySide6.
+A Python image and PDF annotation/editor project with both a Windows desktop application (PySide6) and a browser-based web edition.
 
 ## Included
 - Open PNG, JPG, BMP, TIFF, WEBP and PDF files.
@@ -56,3 +56,11 @@ Install Tesseract OCR separately and ensure `tesseract.exe` is on PATH. If insta
 - A `.pfx` project stores one canvas/page at a time. When saving from a multi-page PDF, it saves the currently displayed page and its supported overlay layers; it does not yet package the entire PDF or all page histories.
 - AI inpainting/background reconstruction, automatic font matching, and direct PDF text-object editing are future milestones.
 - Original source files are not overwritten. Keep a backup of important documents.
+
+## Live web edition
+
+Open the browser-based editor: https://pixelforge-studio-web.onrender.com/
+
+The web edition is deployed as a Docker-based FastAPI service on Render. It supports image/PDF upload, multi-page PDF navigation, canvas annotations, crop/rotate/flip, text overlays, Tesseract OCR, OpenCV Telea text-area reconstruction, undo/redo, PNG/JPEG downloads and PDF export.
+
+Web edition limits: 25 MB per upload, 40 megapixels per image/rendered page, and 100 PDF pages. Uploaded documents are processed in memory for the request and are not saved as permanent user files. The free Render service may sleep when idle and take time to wake. The browser edition is a separate implementation; it does not yet reproduce every desktop feature (including editable object layers and native `.pfx` project files).
