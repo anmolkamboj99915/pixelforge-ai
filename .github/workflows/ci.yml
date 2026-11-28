@@ -36,3 +36,25 @@ jobs:
       - name: Import application modules
         run: |
           python -c "import fitz, PIL, pytesseract; from pixelforge.main_window import MainWindow; print('PixelForge imports OK')"
+
+  web-api-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tesseract
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr
+      - name: Install web dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r web_requirements.txt
+      - name: Compile web backend
+        run: python -m py_compile web_app.py pixelforge/ocr_tools.py
+      - name: Run web API tests
+        run: python -m unittest discover -s tests -p "test_web_app.py" -v
