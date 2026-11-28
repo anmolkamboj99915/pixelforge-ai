@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10151f">
+  <title>PixelForge Studio · Project Dashboard</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0c111b;--panel:#151d2b;--line:#273449;--muted:#93a4bb;--text:#eef4ff;--accent:#75a7ff;--green:#55d6a0;--amber:#f4c46a;--red:#ff8181}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 12% 0%,#1a2c49 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.55 Inter,Segoe UI,system-ui,sans-serif}
+    main{max-width:1120px;margin:auto;padding:42px 22px 64px}.top{display:flex;justify-content:space-between;gap:20px;align-items:center;flex-wrap:wrap}
+    .eyebrow{color:var(--accent);font-size:12px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}.title{font-size:clamp(30px,5vw,46px);line-height:1.1;margin:8px 0}.sub{color:var(--muted);margin:0}
+    a{color:#a9c8ff;text-decoration:none}a:hover{text-decoration:underline}.actions{display:flex;gap:10px;flex-wrap:wrap}
+    .link{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#182337}
+    .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:30px 0}
+    .card{background:linear-gradient(145deg,#192436,#131b28);border:1px solid var(--line);border-radius:15px;padding:18px;min-width:0}
+    .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}.value{font-size:25px;font-weight:750;margin-top:7px}.hint{color:var(--muted);font-size:13px;margin-top:3px}
+    .section{margin-top:24px}.section h2{font-size:18px;margin:0 0 12px}.rows{display:grid;gap:9px}
+    .row{display:flex;justify-content:space-between;align-items:center;gap:15px;background:#131c2a;border:1px solid var(--line);border-radius:11px;padding:12px 15px}
+    .status{font-size:12px;font-weight:700;border-radius:999px;padding:4px 9px;background:#2a3444;color:#c4d0df;white-space:nowrap}
+    .ok{background:#153c32;color:var(--green)}.warn{background:#44371e;color:var(--amber)}.bad{background:#48272c;color:var(--red)}
+    .note{border-left:3px solid var(--amber);padding:12px 15px;background:#211e19;color:#e8d6b3;border-radius:0 10px 10px 0}
+    footer{color:var(--muted);font-size:12px;margin-top:28px}
+    @media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:440px){.grid{grid-template-columns:1fr}.row{align-items:flex-start;flex-direction:column}}
+  </style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div><div class="eyebrow">Engineering overview</div><h1 class="title">PixelForge Studio</h1><p class="sub">Project health, automated checks and implementation progress.</p></div>
+    <nav class="actions"><a class="link" href="https://github.com/anmolkamboj99915/pixelforge-ai">Repository ↗</a><a class="link" href="https://github.com/anmolkamboj99915/pixelforge-ai/actions">GitHub Actions ↗</a></nav>
+  </header>
+  <section class="grid" aria-label="Project metrics">
+    <article class="card"><div class="label">CI pipeline</div><div class="value" id="ci-status">Loading…</div><div class="hint" id="ci-detail">Checking latest workflow run</div></article>
+    <article class="card"><div class="label">Automated OCR tests</div><div class="value">3</div><div class="hint">Page selection, scaling, confidence parsing</div></article>
+    <article class="card"><div class="label">Runtime GUI validation</div><div class="value">Pending</div><div class="hint">Windows desktop interaction tests remain</div></article>
+    <article class="card"><div class="label">Default branch</div><div class="value">main</div><div class="hint">Public GitHub repository</div></article>
+  </section>
+  <section class="section"><h2>Feature implementation</h2><div class="rows">
+    <div class="row"><span>Image and PDF opening</span><span class="status ok">Implemented · runtime pending</span></div>
+    <div class="row"><span>PDF page navigation</span><span class="status ok">Implemented · runtime pending</span></div>
+    <div class="row"><span>Annotations, text overlays and whiteout</span><span class="status ok">Implemented · runtime pending</span></div>
+    <div class="row"><span>OCR on selected PDF page</span><span class="status ok">Fix committed · tests added</span></div>
+    <div class="row"><span>Undo / redo, crop, rotate and flip</span><span class="status warn">Implemented · regression testing pending</span></div>
+    <div class="row"><span>Multi-page PDF export</span><span class="status bad">Not implemented</span></div>
+    <div class="row"><span>AI inpainting and automatic font matching</span><span class="status bad">Roadmap</span></div>
+  </div></section>
+  <section class="section"><h2>Latest repository activity</h2><div class="card"><div class="label">Latest commit</div><div id="commit-title" class="value" style="font-size:18px">Loading…</div><div id="commit-meta" class="hint">Reading public GitHub metadata</div></div></section>
+  <section class="section"><div class="note"><strong>Validation note:</strong> A successful CI run checks dependency installation, Python compilation, module imports and the OCR unit tests. It does not prove that the Windows GUI, Tesseract installation, PDF rendering or export workflow works end-to-end.</div></section>
+  <footer>Live GitHub metadata is loaded from the public GitHub API. Feature statuses are maintained in this dashboard source. Last page refresh: <span id="refreshed">—</span>.</footer>
+</main>
+<script>
+const owner="anmolkamboj99915", repo="pixelforge-ai";
+async function load(){
+  document.getElementById("refreshed").textContent=new Date().toLocaleString();
+  try{
+    const response=await fetch(`https://api.github.com/repos/${owner}/${repo}/actions/workflows/ci.yml/runs?per_page=1`,{headers:{Accept:"application/vnd.github+json"}});
+    if(!response.ok) throw new Error("GitHub API returned "+response.status);
+    const data=await response.json(), run=data.workflow_runs?.[0];
+    const status=document.getElementById("ci-status"), detail=document.getElementById("ci-detail");
+    if(!run){status.textContent="No run yet";detail.textContent="The first workflow run has not appeared.";status.className="value"; }
+    else{
+      const done=run.status==="completed", success=done&&run.conclusion==="success";
+      status.textContent=success?"Passing":done?"Failing":run.status;
+      status.className="value";
+      detail.textContent=`${run.name} · ${run.head_branch} · ${new Date(run.updated_at).toLocaleString()}`;
+      status.style.color=success?"var(--green)":done?"var(--red)":"var(--amber)";
+    }
+  }catch(error){document.getElementById("ci-status").textContent="Unavailable";document.getElementById("ci-detail").textContent=error.message;}
+  try{
+    const response=await fetch(`https://api.github.com/repos/${owner}/${repo}/commits?per_page=1`,{headers:{Accept:"application/vnd.github+json"}});
+    if(!response.ok) throw new Error("GitHub API returned "+response.status);
+    const [commit]=await response.json();
+    document.getElementById("commit-title").textContent=commit.commit.message.split("\n")[0];
+    document.getElementById("commit-meta").innerHTML=`<a href="${commit.html_url}">${commit.sha.slice(0,7)}</a> · ${new Date(commit.commit.author.date).toLocaleString()}`;
+  }catch(error){document.getElementById("commit-title").textContent="Unavailable";document.getElementById("commit-meta").textContent=error.message;}
+}
+load();setInterval(load,60000);
+</script>
+</body>
+</html>
