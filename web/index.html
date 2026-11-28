@@ -118,6 +118,7 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
           <button id="enhanceLight">Low-light</button><button id="enhance2x">Upscale 2×</button>
           <button id="enhanceDeblur">Deblur</button>
           <button id="enhance4x">Upscale 4×</button><button id="enhanceFace">Face enhance</button><button id="enhanceOld">Old photo</button>
+          <button id="enhanceColorize">AI colorize</button><button id="enhanceScratch">Repair scratches</button>
         </div>
         <label class="hint" for="enhanceStrength">Enhancement strength</label><input id="enhanceStrength" type="range" min="0" max="100" value="60" style="width:100%">
         <p class="hint" id="enhanceNote">Classical enhancement cannot recover details that were never captured.</p>
@@ -191,7 +192,7 @@ async function runEnhancement(mode, scale=2){
   enhancementBefore=before;await loadBlob(blob);history=[before];redoStack=[];enhancementAfter=canvas.toDataURL('image/png');directEditEnabled=false;clearEditOverlays();
   $('compareEnhance').disabled=false;$('compareEnhance').textContent='↔ Show original';
   showingEnhancementBefore=false;
-  const method=r.headers.get('X-Enhancement-Method')||'opencv-classical';const faceCount=r.headers.get('X-Face-Count');$('enhanceNote').textContent=mode==='upscale'?(method==='fsrcnn-pretrained-neural-model'?'Pretrained FSRCNN neural super-resolution ×'+scale+' applied. Fine detail is inferred, not guaranteed original.':'FSRCNN model unavailable; used Lanczos fallback.'):(mode==='face'?'Face regions detected: '+(faceCount||'0')+'. Local face enhancement is classical, not identity reconstruction.':mode==='oldphoto'?'Old-photo cleanup applied: denoising, scratch-line cleanup and contrast recovery. Inspect fine details.':'Applied '+mode+' enhancement. Compare before exporting.');
+  const method=r.headers.get('X-Enhancement-Method')||'opencv-classical';const faceCount=r.headers.get('X-Face-Count');const scratchRatio=r.headers.get('X-Scratch-Pixel-Ratio');$('enhanceNote').textContent=mode==='upscale'?(method==='fsrcnn-pretrained-neural-model'?'Pretrained FSRCNN neural super-resolution ×'+scale+' applied. Fine detail is inferred, not guaranteed original.':'FSRCNN model unavailable; used Lanczos fallback.'):(mode==='colorize'?'AI colorization model applied. Colours are estimated, not historically verified.':mode==='scratch'?'Automatic scratch repair applied to about '+(Number(scratchRatio||0)*100).toFixed(2)+'% of pixels. Review for artifacts.':mode==='face'?'Face regions detected: '+(faceCount||'0')+'. Local face enhancement is classical, not identity reconstruction.':mode==='oldphoto'?'Old-photo cleanup applied: denoising, scratch-line cleanup and contrast recovery. Inspect fine details.':'Applied '+mode+' enhancement. Compare before exporting.');
   toast('Enhancement applied — compare before exporting');
  }catch(e){toast('Enhancement failed: '+e.message)}
  finally{$('autoEnhance').disabled=false}
@@ -205,6 +206,8 @@ $('enhance2x').onclick=()=>runEnhancement('upscale',2);
 $('enhance4x').onclick=()=>runEnhancement('upscale',4);
 $('enhanceFace').onclick=()=>runEnhancement('face');
 $('enhanceOld').onclick=()=>runEnhancement('oldphoto');
+$('enhanceColorize').onclick=()=>runEnhancement('colorize');
+$('enhanceScratch').onclick=()=>runEnhancement('scratch');
 $('compareEnhance').onclick=async()=>{
  if(!enhancementBefore||!enhancementAfter)return;
  showingEnhancementBefore=!showingEnhancementBefore;
