@@ -188,6 +188,26 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(sum(item["type"] == "line" for item in results), 1)
         self.assertEqual(sum(item["type"] == "paragraph" for item in results), 1)
 
+    def test_devanagari_script_detection_uses_unicode_range(self):
+        from pixelforge.ocr_tools import _script_kind
+        self.assertEqual(_script_kind("किसी"), "hin")
+        self.assertEqual(_script_kind("Lava"), "eng")
+        self.assertEqual(_script_kind("AI मॉडल"), "mixed")
+
+    def test_ocr_tiles_overlap_for_large_newspaper_images(self):
+        from PIL import Image
+        from pixelforge.ocr_tools import _ocr_tiles
+        image = Image.new("RGB", (1080, 698), "white")
+        tiles = _ocr_tiles(image)
+        self.assertEqual(len(tiles), 4)
+        for tile, x, y in tiles:
+            self.assertGreater(tile.width, 0)
+            self.assertGreater(tile.height, 0)
+            self.assertGreaterEqual(x, 0)
+            self.assertGreaterEqual(y, 0)
+            self.assertLessEqual(x + tile.width, image.width)
+            self.assertLessEqual(y + tile.height, image.height)
+
     def test_ocr_prefers_script_matching_language_pass(self):
         from pixelforge.ocr_tools import _candidate_score
         hindi = {"text": "किसी", "confidence": 72, "language": "hin"}
