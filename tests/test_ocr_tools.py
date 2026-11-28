@@ -57,5 +57,66 @@ class OCRToolsTests(unittest.TestCase):
                 extract_text_boxes(pdf_path, page_index=1)
 
 
+import tempfile
+import unittest
+from pathlib import Path
+
+import fitz
+from PIL import Image
+from io import BytesIO
+
+from pixelforge.pdf_export import export_pdf_with_overrides
+
+
+class PDFExportTests(unittest.TestCase):
+    def test_exports_all_pages_and_preserves_original_page_sizes(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "source.pdf"
+            output = Path(temp_dir) / "edited.pdf"
+            source_doc = fitz.open()
+            source_doc.new_page(width=200, height=300)
+            source_doc.new_page(width=400, height=250)
+            source_doc.new_page(width=150, height=500)
+            source_doc.save(source)
+            source_doc.close()
+
+            edited_png = BytesIO()
+            Image.new("RGB", (80, 60), (255, 0, 0)).save(edited_png, format="PNG")
+            export_pdf_with_overrides(source, output, {1: edited_png.getvalue()})
+
+            with fitz.open(output) as result:
+                self.assertEqual(len(result), 3)
+                self.assertEqual((result[0].rect.width, result[0].rect.height), (200, 300))
+                self.assertEqual((result[1].rect.width, result[1].rect.height), (400, 250))
+                self.assertEqual((result[2].rect.width, result[2].rect.height), (150, 500))
+                rendered = result[1].get_pixmap()
+                self.assertGreater(rendered.samples[0], 200)
+                self.assertLess(rendered.samples[1], 30)
+                self.assertLess(rendered.samples[2], 30)
+
+    def test_refuses_to_overwrite_source_pdf(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "source.pdf"
+            document = fitz.open()
+            document.new_page()
+            document.save(source)
+            document.close()
+
+            with self.assertRaises(ValueError):
+                export_pdf_with_overrides(source, source, {})
+
+    def test_rejects_invalid_render_scale(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "source.pdf"
+            document = fitz.open()
+            document.new_page()
+            document.save(source)
+            document.close()
+
+            with self.assertRaises(ValueError):
+                export_pdf_with_overrides(source, Path(temp_dir) / "out.pdf", {}, scale=0)
+
+
 if __name__ == "__main__":
     unittest.main()
+
