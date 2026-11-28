@@ -34,6 +34,32 @@ def _float_value(data, key, index, default=0.0):
         return default
 
 
+def _script_kind(text):
+    """Classify Devanagari versus Latin text without guessing its meaning."""
+    has_devanagari = any("\\u0900" <= char <= "\\u097f" for char in text)
+    has_latin = any("a" <= char.lower() <= "z" for char in text)
+    if has_devanagari and has_latin:
+        return "mixed"
+    if has_devanagari:
+        return "hin"
+    if has_latin:
+        return "eng"
+    return "other"
+
+
+def _candidate_score(candidate):
+    score = float(candidate["confidence"])
+    script = _script_kind(candidate["text"])
+    language = candidate["language"]
+    if language == "eng" and script == "hin":
+        score -= 22
+    elif language == "hin" and script == "eng":
+        score -= 14
+    elif language == "eng+hin":
+        score += 2
+    return score
+
+
 def _box_iou(a, b):
     ax, ay, aw, ah = a
     bx, by, bw, bh = b
@@ -126,7 +152,7 @@ def extract_ocr_results(path, page_index=0, min_confidence=20, pdf_scale=1.7, la
     """
     image = _load_image(path, page_index=page_index, pdf_scale=pdf_scale)
     variants, scale = _ocr_variants(image)
-    languages = ["eng", "hin"] if lang == "eng+hin" else [lang]
+    languages = ["eng", "hin", "eng+hin"] if lang == "eng+hin" else [lang]
     candidates = []
     for variant_name, variant in variants:
         for language in languages:
@@ -161,14 +187,14 @@ def extract_ocr_results(path, page_index=0, min_confidence=20, pdf_scale=1.7, la
 
     # Merge duplicate boxes from preprocessing/language passes. Keep the strongest
     # candidate, but preserve distinct adjacent words even when their boxes touch.
-    candidates.sort(key=lambda item: item["confidence"], reverse=True)
+    candidates.sort(key=_candidate_score, reverse=True)
     words = []
     for candidate in candidates:
         duplicate_index = next((i for i, existing in enumerate(words)
                                 if _box_iou(candidate["bbox"], existing["bbox"]) >= 0.45), None)
         if duplicate_index is None:
             words.append(candidate)
-        elif candidate["confidence"] > words[duplicate_index]["confidence"]:
+        elif _candidate_score(candidate) > _candidate_score(words[duplicate_index]):
             words[duplicate_index] = candidate
 
     words = [word for word in words if word["confidence"] >= min_confidence]
