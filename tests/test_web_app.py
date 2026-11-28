@@ -86,6 +86,15 @@ class PixelForgeWebApiTests(unittest.TestCase):
             self.assertEqual(len(result), 2)
             self.assertAlmostEqual(result[1].rect.width, 200)
 
+    def test_ocr_rejects_unsupported_language(self):
+        response = self.client.post(
+            "/api/ocr",
+            data={"lang": "unsupported"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Supported OCR languages", response.json()["detail"])
+
     def test_reject_unsupported_file_extension(self):
         response = self.client.post(
             "/api/open",
