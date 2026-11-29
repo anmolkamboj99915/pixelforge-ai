@@ -25,17 +25,17 @@ function say(text,role='assistant'){const node=document.createElement('div');nod
 function targetFrom(text){const m=text.match(/(?:text|heading|title|paragraph|layer)\s+["“']?([^"”']{2,50})["”']?/i);return m?m[1].trim():''}
 function parse(input){
  const s=input.trim(),low=s.toLowerCase();let m;
- if(/^(undo|undo that|go back|last edit undo)$/i.test(s))return {action:'undo'};
+ if(/^(undo|undo that|go back|last edit undo|pichla edit undo|wapas karo|undo kar do)$/i.test(s))return {action:'undo'};
  if(/^(redo|restore that)$/i.test(s))return {action:'redo'};
  if((m=s.match(/(?:add|insert)\s+(?:a\s+)?(?:new\s+)?text(?:\s+(?:saying|with|:))?\s+["“']?(.+?)["”']?$/i)))return {action:'add_text',text:m[1]};
  if((m=s.match(/(?:replace|change|update)\s+(?:the\s+)?(?:selected\s+)?(?:text|heading|title|paragraph|layer)?\s*(?:to|with|as)\s+["“']?(.+?)["”']?$/i)))return {action:'replace_text',text:m[1],target:targetFrom(s)};
  if((m=s.match(/(?:font size|text size|make .*?)(?:\s+to)?\s*(\d{1,3})\s*(?:px)?/i)))return {action:'set_font_size',fontSize:Number(m[1])};
  if((m=s.match(/(?:set|change|make)\s+(?:text\s+)?colou?r\s+(?:to\s+)?(#[0-9a-f]{6}|red|blue|black|white|green)/i))){const colors={red:'#ff0000',blue:'#0000ff',black:'#000000',white:'#ffffff',green:'#008000'};return {action:'set_color',color:colors[m[1].toLowerCase()]||m[1]}}
- if(/align.*center|center align/i.test(low))return {action:'set_alignment',alignment:'center'};
- if(/align.*right|right align/i.test(low))return {action:'set_alignment',alignment:'right'};
- if(/align.*left|left align/i.test(low))return {action:'set_alignment',alignment:'left'};
- if(/add (a )?(new )?column|insert column/i.test(low))return {action:'add_table_column'};
- if(/add (a )?(new )?row|insert row/i.test(low))return {action:'add_table_row'};
+ if(/align.*center|center align|center mein|center kar do|beech mein/i.test(low))return {action:'set_alignment',alignment:'center'};
+ if(/align.*right|right align|right mein|right kar do/i.test(low))return {action:'set_alignment',alignment:'right'};
+ if(/align.*left|left align|left mein|left kar do/i.test(low))return {action:'set_alignment',alignment:'left'};
+ if(/add (a )?(new )?column|insert column|column add|column jod|ek column/i.test(low))return {action:'add_table_column'};
+ if(/add (a )?(new )?row|insert row|row add|row jod|ek row/i.test(low))return {action:'add_table_row'};
  if((m=s.match(/(?:move|shift)\s+(?:it\s+)?(left|right|up|down)(?:\s+(\d+)\s*(?:px)?)?/i))){const n=Number(m[2]||20);return {action:'move',dx:m[1].toLowerCase()==='left'?-n:m[1].toLowerCase()==='right'?n:0,dy:m[1].toLowerCase()==='up'?-n:m[1].toLowerCase()==='down'?n:0}}
  if(/delete|remove selected/i.test(low))return {action:'delete'};
  return null;
