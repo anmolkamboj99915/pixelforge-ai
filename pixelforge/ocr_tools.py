@@ -139,7 +139,7 @@ def _build_groups(words):
             continue
         previous = paragraphs[-1][-1]
         gap = line["bbox"][1] - (previous["bbox"][1] + previous["bbox"][3])
-        if gap <= max(12, previous["font_height"] * 1.2):
+        if gap <= max(12, previous["font_height"] * 1.5):
             paragraphs[-1].append(line)
         else:
             paragraphs.append([line])
