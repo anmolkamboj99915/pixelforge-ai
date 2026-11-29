@@ -62,6 +62,7 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
 @media(max-width:420px){.center-panel{min-height:500px}.stage{min-height:330px}.toolbar-separator{display:none}.toolbar-group{width:100%}.toolbar-group button{flex:1}.empty{padding:25px 18px}}
 
 .direct-edit-hint{font-size:10px;color:#c6b8ff;margin-top:8px;line-height:1.6}.ocr-edit-box{position:fixed;z-index:40;display:flex;align-items:center;justify-content:flex-start;min-width:8px;min-height:14px;padding:0 1px;border:1px dashed #9d83ff;background:#9275ff16;color:transparent;cursor:text;white-space:pre;overflow:visible;outline:none;transform-origin:top left}.ocr-edit-box:hover,.ocr-edit-box:focus{border:1.5px solid #c0aaff;background:#11131c;color:#fff;box-shadow:0 0 0 2px #9275ff35}.ocr-edit-box[contenteditable=true]:focus{color:#fff;caret-color:#fff;white-space:pre-wrap;overflow:visible;min-height:1.4em;z-index:60;padding:3px 5px;border-radius:4px}.ocr-edit-box.edited{border-color:#65d6a2;background:#65d6a218}.ocr-edit-box .edit-label{position:absolute;left:0;top:-17px;background:#282343;color:#e9e2ff;padding:1px 4px;border-radius:3px;font:9px 'DM Sans',sans-serif;white-space:nowrap;pointer-events:none}.ocr-edit-box:focus .edit-label{display:none}
+#enhanceCompare{width:min(960px,94vw);max-height:92vh;background:#11141e;color:var(--text);border:1px solid #47405f;border-radius:16px;padding:18px;box-shadow:0 24px 80px #000b}#enhanceCompare::backdrop{background:#05060bdc;backdrop-filter:blur(5px)}.compare-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.compare-view{position:relative;overflow:hidden;background:#080a10;min-height:220px;display:grid;place-items:center;border-radius:10px}.compare-view img{display:block;max-width:100%;max-height:62vh;object-fit:contain}.compare-after{position:absolute;inset:0;overflow:hidden;clip-path:inset(0 0 0 50%);display:grid;place-items:center}.compare-after img{max-width:100%;max-height:62vh}.compare-range{width:100%;margin:14px 0}.compare-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.compare-caption{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:7px}
 </style>
 </head>
 <body>
@@ -79,7 +80,18 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
         <div class="doc-actions"><button id="prev">← Previous</button><button id="next">Next page →</button></div>
         <div id="pageInfo" class="doc-info">No document open. Choose an image or PDF to begin.</div>
       </section>
-      <section class="panel-section">
+            <section class="panel-section">
+        <h3 class="section-title">Image restoration <small>AI / Enhance</small></h3>
+        <p class="hint">Create a restored preview without changing the original. Compare first, then apply.</p>
+        <label class="control-label" for="enhanceMode">Restoration mode</label>
+        <select id="enhanceMode" style="width:100%;background:#11131c;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px;margin-bottom:9px">
+          <option value="auto">Auto enhance</option><option value="sharpen">Sharpen details</option><option value="denoise">Remove noise</option><option value="deblur">Deblur (classical)</option><option value="lowlight">Low-light correction</option><option value="upscale">Upscale resolution</option><option value="face">Face detail cleanup</option><option value="oldphoto">Old photo cleanup</option><option value="scratch">Scratch repair</option><option value="colorize">B&amp;W colorization</option>
+        </select>
+        <div class="control-row"><div class="control"><label for="enhanceStrength">Strength <span id="enhanceStrengthValue">60%</span></label><input id="enhanceStrength" type="range" min="0" max="100" value="60" style="width:100%"></div><div class="control"><label for="enhanceScale">Upscale factor</label><select id="enhanceScale" style="width:100%;background:#11131c;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px"><option value="2">2×</option><option value="4">4×</option></select></div></div>
+        <button id="enhancePreview" class="action-btn primary" style="margin-top:10px">✦ Preview restoration</button>
+        <p class="hint" id="enhanceStatus">Original pixels stay unchanged until you apply the preview.</p>
+      </section>
+<section class="panel-section">
         <h3 class="section-title">Tools <small>02</small></h3>
         <div class="tool-grid">
           <button data-tool="select" class="active"><span class="tool-icon">↖</span>Select</button>
@@ -151,6 +163,7 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
   </main>
 </div>
 <div id="toast"></div>
+<dialog id="enhanceCompare"><div class="compare-head"><strong>Original vs restored</strong><button id="enhanceClose">Close</button></div><div class="compare-view"><img id="compareOriginal" alt="Original image"><div class="compare-after" id="compareAfter"><img id="compareEnhanced" alt="Enhanced image"></div></div><div class="compare-caption"><span>Original</span><span>Restored preview</span></div><input class="compare-range" id="compareSlider" type="range" min="0" max="100" value="50" aria-label="Compare original and restored"><div class="compare-actions"><button id="enhanceDiscard">Discard preview</button><button id="enhanceApply" class="active">Apply restoration</button></div></dialog>
 <script>
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let sourceFile=null,docType='image',pageCount=1,pageIndex=0,tool='select',drawing=false,start=null,history=[],redoStack=[],ocrResults=[],selectedOCR=null,pdfSnapshots={},areaSelection=null,selectionDrag=null,lassoPoints=null,lassoBounds=null,directEditEnabled=false,editOverlays=[],pendingEditPromises=[];
@@ -312,6 +325,36 @@ window.addEventListener('resize',()=>{renderAreaSelection();renderLasso();if(dir
 function download(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('savePng').onclick=async()=>{await flushPendingTextEdits();canvas.width&&canvas.toBlob(b=>download(b,'pixelforge-edited.png'))};$('saveJpg').onclick=async()=>{await flushPendingTextEdits();canvas.width&&canvas.toBlob(b=>download(b,'pixelforge-edited.jpg'),'image/jpeg',.92)};
 $('savePdf').onclick=async()=>{if(!sourceFile)return toast('Open a document first');try{await flushPendingTextEdits();const pages=Object.assign({},pdfSnapshots);if(docType==='pdf')pages[String(pageIndex)]=canvas.toDataURL('image/png');else pages['0']=canvas.toDataURL('image/png');const f=new FormData();f.append('file',sourceFile);f.append('edited_pages',JSON.stringify(pages));const r=await api('/api/export/pdf',f);download(await r.blob(),'pixelforge-edited.pdf');toast('PDF exported')}catch(e){toast(e.message)}};
+
+let enhancementPreviewBlob=null,enhancementPreviewUrl=null,enhancementOriginalUrl=null;
+$('enhanceStrength').oninput=()=>{$('enhanceStrengthValue').textContent=$('enhanceStrength').value+'%'};
+function closeEnhancementPreview(){if($('enhanceCompare').open)$('enhanceCompare').close();if(enhancementPreviewUrl)URL.revokeObjectURL(enhancementPreviewUrl);if(enhancementOriginalUrl)URL.revokeObjectURL(enhancementOriginalUrl);enhancementPreviewUrl=null;enhancementOriginalUrl=null;enhancementPreviewBlob=null}
+$('compareSlider').oninput=()=>{$('compareAfter').style.clipPath='inset(0 0 0 '+$('compareSlider').value+'%)'};
+$('enhanceClose').onclick=closeEnhancementPreview;$('enhanceDiscard').onclick=closeEnhancementPreview;
+$('enhancePreview').onclick=async()=>{
+ if(!canvas.width)return toast('Open an image or PDF page first');
+ const button=$('enhancePreview'),mode=$('enhanceMode').value,scale=Number($('enhanceScale').value),strength=Number($('enhanceStrength').value);
+ button.disabled=true;$('enhanceStatus').textContent='Processing image…';
+ try{
+  const original=await (window.PF_BASE_TO_BLOB?window.PF_BASE_TO_BLOB('image/png'):new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Could not capture image')),'image/png')));
+  const form=new FormData();form.append('file',original,'page.png');form.append('mode',mode);form.append('scale',String(scale));form.append('strength',String(strength));
+  const response=await api('/api/enhance',form);enhancementPreviewBlob=await response.blob();
+  enhancementOriginalUrl=URL.createObjectURL(original);enhancementPreviewUrl=URL.createObjectURL(enhancementPreviewBlob);
+  $('compareOriginal').src=enhancementOriginalUrl;$('compareEnhanced').src=enhancementPreviewUrl;$('compareSlider').value=50;$('compareAfter').style.clipPath='inset(0 0 0 50%)';
+  $('enhanceStatus').textContent='Preview ready · '+(response.headers.get('X-Enhancement-Method')||'restoration')+'. Original unchanged.';
+  $('enhanceCompare').showModal();
+ }catch(e){$('enhanceStatus').textContent='Enhancement failed: '+e.message;toast(e.message)}
+ finally{button.disabled=false}
+};
+$('enhanceApply').onclick=async()=>{
+ if(!enhancementPreviewBlob)return;
+ try{
+  if(window.PF_REPLACE_BASE_IMAGE)await window.PF_REPLACE_BASE_IMAGE(enhancementPreviewBlob);
+  else{snapshot();const img=new Image(),url=URL.createObjectURL(enhancementPreviewBlob);await new Promise((resolve,reject)=>{img.onload=()=>{canvas.width=img.width;canvas.height=img.height;ctx.drawImage(img,0,0);URL.revokeObjectURL(url);resolve()};img.onerror=reject;img.src=url})}
+  updateInfo();closeEnhancementPreview();$('enhanceStatus').textContent='Restoration applied. Use Undo to return to the previous page.';toast('Image restoration applied');
+ }catch(e){toast('Could not apply restoration: '+e.message)}
+};
+
 fetch('/api/health').then(r=>r.json()).then(j=>$('apiStatus').textContent='API online · OCR '+(j.ocr?'ready':'unavailable')).catch(()=>$('apiStatus').textContent='API unavailable');
 </script>
 
