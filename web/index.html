@@ -314,5 +314,7 @@ $('savePng').onclick=async()=>{await flushPendingTextEdits();canvas.width&&canva
 $('savePdf').onclick=async()=>{if(!sourceFile)return toast('Open a document first');try{await flushPendingTextEdits();const pages=Object.assign({},pdfSnapshots);if(docType==='pdf')pages[String(pageIndex)]=canvas.toDataURL('image/png');else pages['0']=canvas.toDataURL('image/png');const f=new FormData();f.append('file',sourceFile);f.append('edited_pages',JSON.stringify(pages));const r=await api('/api/export/pdf',f);download(await r.blob(),'pixelforge-edited.pdf');toast('PDF exported')}catch(e){toast(e.message)}};
 fetch('/api/health').then(r=>r.json()).then(j=>$('apiStatus').textContent='API online · OCR '+(j.ocr?'ready':'unavailable')).catch(()=>$('apiStatus').textContent='API unavailable');
 </script>
+
+<script src="/layers.js" defer></script>
 </body>
 </html>
