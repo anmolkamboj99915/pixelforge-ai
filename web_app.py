@@ -108,6 +108,72 @@ async def run_ocr(file: UploadFile=File(...), min_confidence: int=Form(20), lang
         except OSError: pass
 
 
+
+def _detect_table_structures(image: Image.Image, ocr_lines: list[dict]) -> list[dict]:
+    """Detect ruled tables from horizontal/vertical image lines and attach OCR text to cells."""
+    gray = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2GRAY)
+    height, width = gray.shape
+    if width < 40 or height < 40:
+        return []
+    binary = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 12)
+    horizontal_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(15, width // 35), 1))
+    vertical_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(15, height // 35)))
+    horizontal = cv2.morphologyEx(binary, cv2.MORPH_OPEN, horizontal_kernel)
+    vertical = cv2.morphologyEx(binary, cv2.MORPH_OPEN, vertical_kernel)
+    contours, _ = cv2.findContours(cv2.bitwise_or(horizontal, vertical), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    candidates = []
+    for contour in contours:
+        x, y, box_w, box_h = cv2.boundingRect(contour)
+        if box_w * box_h < max(1800, int(width * height * 0.004)) or box_w < width * 0.12 or box_h < height * 0.06:
+            continue
+        if box_w > width * 0.97 and box_h > height * 0.97:
+            continue
+        hp = np.count_nonzero(horizontal[y:y + box_h, x:x + box_w], axis=1)
+        vp = np.count_nonzero(vertical[y:y + box_h, x:x + box_w], axis=0)
+        hpos = np.where(hp >= max(4, int(box_w * 0.35)))[0]
+        vpos = np.where(vp >= max(4, int(box_h * 0.35)))[0]
+        def groups(values):
+            result = []
+            for value in values.tolist():
+                if not result or value > result[-1][-1] + 3:
+                    result.append([value])
+                else:
+                    result[-1].append(value)
+            return [int(round(sum(group) / len(group))) for group in result]
+        row_edges = [y + value for value in groups(hpos)]
+        col_edges = [x + value for value in groups(vpos)]
+        rows, cols = len(row_edges) - 1, len(col_edges) - 1
+        if rows < 2 or cols < 1 or rows > 40 or cols > 20:
+            continue
+        if any(row_edges[i + 1] - row_edges[i] < 8 for i in range(rows)) or any(col_edges[i + 1] - col_edges[i] < 12 for i in range(cols)):
+            continue
+        candidates.append((box_w * box_h, x, y, box_w, box_h, row_edges, col_edges))
+    candidates.sort(reverse=True, key=lambda item: item[0])
+    accepted = []
+    for candidate in candidates:
+        _, x, y, bw, bh, _, _ = candidate
+        if any(x >= ax and y >= ay and x + bw <= ax + aw and y + bh <= ay + ah for _, ax, ay, aw, ah, _, _ in accepted):
+            continue
+        accepted.append(candidate)
+    tables = []
+    for index, (_, x, y, bw, bh, row_edges, col_edges) in enumerate(sorted(accepted, key=lambda item: (item[2], item[1]))):
+        rows, cols = len(row_edges) - 1, len(col_edges) - 1
+        cells = []
+        for row in range(rows):
+            for col in range(cols):
+                left, top, right, bottom = col_edges[col], row_edges[row], col_edges[col + 1], row_edges[row + 1]
+                texts = []
+                for line in ocr_lines:
+                    bx, by, line_w, line_h = line["bbox"]
+                    cx, cy = bx + line_w / 2, by + line_h / 2
+                    if left <= cx < right and top <= cy < bottom:
+                        texts.append((by, bx, line.get("text", "")))
+                cells.append({"row": row, "column": col, "bbox": [left, top, right-left, bottom-top],
+                              "text": " ".join(value for _, _, value in sorted(texts))})
+        tables.append({"id": index, "bbox": [x, y, bw, bh], "rows": rows, "columns": cols,
+                       "cells": cells, "detection": "ruled-grid-morphology"})
+    return tables
+
 @app.post("/api/document/structure")
 async def analyze_document_structure(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20)):
     """Return OCR text blocks enriched with approximate layout and style metadata."""
@@ -164,12 +230,24 @@ async def analyze_document_structure(file: UploadFile = File(...), lang: str = F
         role_counts = {}
         for item in lines:
             role_counts[item["layout"]["role"]] = role_counts.get(item["layout"]["role"], 0) + 1
+        tables = _detect_table_structures(image, lines)
+        for item in lines:
+            bx, by, bw, bh = item["bbox"]
+            cx, cy = bx + bw / 2, by + bh / 2
+            for table in tables:
+                tx, ty, tw, th = table["bbox"]
+                if tx <= cx < tx + tw and ty <= cy < ty + th:
+                    item["layout"]["is_table_candidate"] = True
+                    item["layout"]["table_id"] = table["id"]
+                    break
         return {
             "results": enriched,
+            "tables": tables,
             "summary": {
                 "width": image.width, "height": image.height,
                 "text_lines": len(lines), "columns": 2 if has_columns else (1 if lines else 0),
-                "roles": role_counts,
+                "roles": role_counts, "tables_detected": len(tables),
+                "table_detection_note": "Ruled tables are detected from visible horizontal and vertical lines. Borderless tables may not be detected.",
                 "style_note": "Font family and original vector formatting are estimated, not recovered.",
             },
         }
