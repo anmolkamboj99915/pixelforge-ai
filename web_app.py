@@ -6,7 +6,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
-from pixelforge.ocr_tools import extract_ocr_results
+from pixelforge.ocr_tools import extract_ocr_results, estimate_text_style
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
@@ -106,6 +106,82 @@ async def run_ocr(file: UploadFile=File(...), min_confidence: int=Form(20), lang
     finally:
         try: os.unlink(path)
         except OSError: pass
+
+
+@app.post("/api/document/structure")
+async def analyze_document_structure(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20)):
+    """Return OCR text blocks enriched with approximate layout and style metadata."""
+    if lang not in {"eng", "hin", "eng+hin"}:
+        raise HTTPException(400, "Supported OCR languages are eng, hin and eng+hin.")
+    if not 0 <= min_confidence <= 100:
+        raise HTTPException(400, "Confidence must be between 0 and 100.")
+    data = await read_upload(file)
+    image = image_from_bytes(data)
+    fd, path = tempfile.mkstemp(suffix=".png")
+    try:
+        with os.fdopen(fd, "wb") as target:
+            image.save(target, format="PNG")
+        results = extract_ocr_results(path, min_confidence=min_confidence, lang=lang)
+        lines = [dict(item) for item in results if item.get("type") == "line"]
+        heights = sorted(max(1, int(item.get("font_height", item["bbox"][3]))) for item in lines)
+        median_height = heights[len(heights) // 2] if heights else 12
+        # Split columns only when a large, stable horizontal gap exists.
+        centers = sorted((item["bbox"][0] + item["bbox"][2] / 2, item) for item in lines)
+        gaps = [(centers[i + 1][0] - centers[i][0], i) for i in range(len(centers) - 1)]
+        split = max(gaps, default=(0, -1))
+        has_columns = split[0] >= max(48, image.width * 0.09) and len(lines) >= 4
+        column_cut = (centers[split[1]][0] + centers[split[1] + 1][0]) / 2 if has_columns else None
+        for item in lines:
+            x, y, width, height = item["bbox"]
+            font_height = max(1, int(item.get("font_height", height)))
+            role = "heading" if font_height >= median_height * 1.45 else "body"
+            if y < image.height * 0.12 and font_height >= median_height * 1.2:
+                role = "title"
+            elif width < image.width * 0.28 and font_height < median_height * 0.9:
+                role = "caption"
+            column = 0 if column_cut is None or x + width / 2 < column_cut else 1
+            try:
+                style = estimate_text_style(path, item["bbox"])
+            except (ValueError, IndexError):
+                style = {"text_color": "#202020", "background_color": "#ffffff",
+                         "font_size": max(8, int(font_height * 0.85)), "alignment": "left"}
+            item["layout"] = {
+                "role": role, "column": column,
+                "reading_order": 0, "is_table_candidate": False,
+            }
+            item["style"] = style
+        # Reading order is column-first for detected multi-column pages.
+        lines.sort(key=lambda item: (item["layout"]["column"], item["bbox"][1], item["bbox"][0]))
+        for index, item in enumerate(lines):
+            item["layout"]["reading_order"] = index
+        line_ids = { (tuple(item["bbox"]), item["text"]): item for item in lines }
+        enriched = []
+        for item in results:
+            if item.get("type") == "line":
+                enriched.append(line_ids.get((tuple(item["bbox"]), item["text"]), item))
+            else:
+                enriched.append(item)
+        role_counts = {}
+        for item in lines:
+            role_counts[item["layout"]["role"]] = role_counts.get(item["layout"]["role"], 0) + 1
+        return {
+            "results": enriched,
+            "summary": {
+                "width": image.width, "height": image.height,
+                "text_lines": len(lines), "columns": 2 if has_columns else (1 if lines else 0),
+                "roles": role_counts,
+                "style_note": "Font family and original vector formatting are estimated, not recovered.",
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Document structure analysis failed: {exc}") from exc
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
 
 @app.post("/api/inpaint")
 async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form(...), width:int=Form(...), height:int=Form(...), padding:int=Form(3), radius:float=Form(3.0)):
