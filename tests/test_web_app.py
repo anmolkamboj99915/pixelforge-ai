@@ -276,8 +276,10 @@ class PixelForgeWebApiTests(unittest.TestCase):
             {"type": "line", "text": "Age", "confidence": 90, "bbox": [135, 32, 35, 18], "font_height": 18},
             {"type": "line", "text": "Anmol", "confidence": 90, "bbox": [30, 82, 55, 18], "font_height": 18},
         ]
-        with patch("web_app.extract_ocr_results", return_value=fake_results), \\
-             patch("web_app.estimate_text_style", return_value={"text_color": "#202020", "background_color": "#ffffff", "font_size": 15, "alignment": "left"}):
+        with (
+            patch("web_app.extract_ocr_results", return_value=fake_results),
+            patch("web_app.estimate_text_style", return_value={"text_color": "#202020", "background_color": "#ffffff", "font_size": 15, "alignment": "left"}),
+        ):
             response = self.client.post(
                 "/api/document/structure",
                 data={"lang": "eng", "min_confidence": "20"},
