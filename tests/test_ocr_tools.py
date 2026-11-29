@@ -21,8 +21,9 @@ OCR_DATA = {
 
 
 class OCRToolsTests(unittest.TestCase):
+    @patch("pixelforge.ocr_tools._ocr_variants", side_effect=lambda image: ([("gray", image)], 1.0))
     @patch("pixelforge.ocr_tools.pytesseract.image_to_data", return_value=OCR_DATA)
-    def test_image_ocr_accepts_decimal_confidence(self, image_to_data):
+    def test_image_ocr_accepts_decimal_confidence(self, image_to_data, ocr_variants):
         with tempfile.TemporaryDirectory() as temp_dir:
             image_path = Path(temp_dir) / "sample.png"
             Image.new("RGB", (80, 60), "white").save(image_path)
@@ -30,10 +31,11 @@ class OCRToolsTests(unittest.TestCase):
             boxes = extract_text_boxes(image_path)
 
         self.assertEqual(boxes, [("Detected", 12, 18)])
-        image_to_data.assert_called_once()
+        self.assertEqual(image_to_data.call_count, 2)
 
+    @patch("pixelforge.ocr_tools._ocr_variants", side_effect=lambda image: ([("gray", image)], 1.0))
     @patch("pixelforge.ocr_tools.pytesseract.image_to_data", return_value=OCR_DATA)
-    def test_pdf_ocr_uses_selected_page_and_display_scale(self, image_to_data):
+    def test_pdf_ocr_uses_selected_page_and_display_scale(self, image_to_data, ocr_variants):
         with tempfile.TemporaryDirectory() as temp_dir:
             pdf_path = Path(temp_dir) / "two-pages.pdf"
             document = fitz.open()
@@ -60,8 +62,9 @@ class OCRToolsTests(unittest.TestCase):
                 extract_text_boxes(pdf_path, page_index=1)
 
 
+    @patch("pixelforge.ocr_tools._ocr_variants", side_effect=lambda image: ([("gray", image)], 1.0))
     @patch("pixelforge.ocr_tools.pytesseract.image_to_data")
-    def test_structured_ocr_returns_words_lines_paragraphs_and_boxes(self, image_to_data):
+    def test_structured_ocr_returns_words_lines_paragraphs_and_boxes(self, image_to_data, ocr_variants):
         image_to_data.return_value = {
             "text": ["Hello", "world", "again", ""],
             "conf": ["90", "80", "70", "-1"],
