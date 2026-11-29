@@ -315,7 +315,7 @@ $('analyzeLayout').onclick=async()=>{
  if(!canvas.width)return toast('Open a document or PDF page first');
  const button=$('analyzeLayout');button.disabled=true;button.textContent='Analyzing…';
  try{
-  const form=new FormData();form.append('file',await canvasFile(),'current.png');form.append('lang',$('ocrLang').value);form.append('min_confidence','20');
+  const form=new FormData();form.append('file',await (window.PF_BASE_TO_BLOB?window.PF_BASE_TO_BLOB('image/png'):canvasFile()),'current.png');form.append('lang',$('ocrLang').value);form.append('min_confidence','20');
   const response=await api('/api/document/structure',form),payload=await response.json();
   ocrResults=payload.results||[];selectedOCR=null;directEditEnabled=false;const detectedTables=payload.tables||[];if(window.PF_IMPORT_TABLES)window.PF_IMPORT_TABLES(detectedTables);
   $('directEdit').disabled=!ocrResults.some(item=>item.type==='line');
