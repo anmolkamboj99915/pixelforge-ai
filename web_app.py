@@ -124,7 +124,7 @@ async def analyze_document_structure(file: UploadFile = File(...), lang: str = F
         results = extract_ocr_results(path, min_confidence=min_confidence, lang=lang)
         lines = [dict(item) for item in results if item.get("type") == "line"]
         heights = sorted(max(1, int(item.get("font_height", item["bbox"][3]))) for item in lines)
-        median_height = heights[len(heights) // 2] if heights else 12
+        median_height = ((heights[(len(heights) - 1) // 2] + heights[len(heights) // 2]) / 2) if heights else 12
         # Split columns only when a large, stable horizontal gap exists.
         centers = sorted((item["bbox"][0] + item["bbox"][2] / 2, item) for item in lines)
         gaps = [(centers[i + 1][0] - centers[i][0], i) for i in range(len(centers) - 1)]
