@@ -238,9 +238,6 @@ class PixelForgeWebApiTests(unittest.TestCase):
             patch("web_app.extract_ocr_results", return_value=fake_results),
             patch("web_app.estimate_text_style", return_value={"text_color": "#202020", "background_color": "#ffffff", "font_size": 15, "alignment": "left"}),
         ):
-                 "text_color": "#222222", "background_color": "#eeeeee",
-                 "font_size": 15, "alignment": "left"
-             }):
             response = self.client.post(
                 "/api/document/structure",
                 data={"lang": "eng", "min_confidence": "20"},
