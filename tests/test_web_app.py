@@ -223,6 +223,43 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("Supported OCR languages", response.json()["detail"])
 
+
+    def test_document_structure_enriches_ocr_lines_with_layout_and_style(self):
+        from unittest.mock import patch
+        fake_results = [
+            {"type": "line", "text": "Main heading", "confidence": 90,
+             "bbox": [10, 8, 110, 18], "font_height": 18},
+            {"type": "line", "text": "Body text", "confidence": 85,
+             "bbox": [12, 45, 100, 12], "font_height": 12},
+            {"type": "word", "text": "Body", "confidence": 85,
+             "bbox": [12, 45, 35, 12], "font_height": 12},
+        ]
+        with patch("web_app.extract_ocr_results", return_value=fake_results), \\
+             patch("web_app.estimate_text_style", return_value={
+                 "text_color": "#222222", "background_color": "#eeeeee",
+                 "font_size": 15, "alignment": "left"
+             }):
+            response = self.client.post(
+                "/api/document/structure",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("sample.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["summary"]["text_lines"], 2)
+        heading = next(item for item in payload["results"] if item["text"] == "Main heading")
+        self.assertEqual(heading["layout"]["role"], "title")
+        self.assertEqual(heading["style"]["text_color"], "#222222")
+        self.assertIn("reading_order", heading["layout"])
+
+    def test_document_structure_rejects_unsupported_language(self):
+        response = self.client.post(
+            "/api/document/structure",
+            data={"lang": "fra"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_reject_unsupported_file_extension(self):
         response = self.client.post(
             "/api/open",
