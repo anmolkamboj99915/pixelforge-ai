@@ -88,7 +88,7 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
           <option value="auto">Auto enhance</option><option value="sharpen">Sharpen details</option><option value="denoise">Remove noise</option><option value="deblur">Deblur (classical)</option><option value="lowlight">Low-light correction</option><option value="upscale">Upscale resolution</option><option value="face">Face detail cleanup</option><option value="oldphoto">Old photo cleanup</option><option value="scratch">Scratch repair</option><option value="colorize">B&amp;W colorization</option>
         </select>
         <div class="control-row"><div class="control"><label for="enhanceStrength">Strength <span id="enhanceStrengthValue">60%</span></label><input id="enhanceStrength" type="range" min="0" max="100" value="60" style="width:100%"></div><div class="control"><label for="enhanceScale">Upscale factor</label><select id="enhanceScale" style="width:100%;background:#11131c;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:9px"><option value="2">2×</option><option value="4">4×</option></select></div></div>
-        <button id="enhancePreview" class="action-btn primary" style="margin-top:10px">✦ Preview restoration</button>
+        <button id="enhancePreview" class="action-btn primary" style="margin-top:10px">✦ Preview restoration</button><button id="enhanceUndo" class="action-btn" disabled>↶ Undo restoration</button>
         <p class="hint" id="enhanceStatus">Original pixels stay unchanged until you apply the preview.</p>
       </section>
 <section class="panel-section">
@@ -346,12 +346,13 @@ $('enhancePreview').onclick=async()=>{
  }catch(e){$('enhanceStatus').textContent='Enhancement failed: '+e.message;toast(e.message)}
  finally{button.disabled=false}
 };
+$('enhanceUndo').onclick=async()=>{if(!window.PF_UNDO_ENHANCEMENT)return;try{await window.PF_UNDO_ENHANCEMENT();$('enhanceUndo').disabled=true;$('enhanceStatus').textContent='Original page restored.';toast('Restoration undone')}catch(e){toast('Undo failed: '+e.message)}};
 $('enhanceApply').onclick=async()=>{
  if(!enhancementPreviewBlob)return;
  try{
-  if(window.PF_REPLACE_BASE_IMAGE)await window.PF_REPLACE_BASE_IMAGE(enhancementPreviewBlob);
+  if(window.PF_REPLACE_BASE_IMAGE){await window.PF_REPLACE_BASE_IMAGE(enhancementPreviewBlob);$('enhanceUndo').disabled=false;}
   else{snapshot();const img=new Image(),url=URL.createObjectURL(enhancementPreviewBlob);await new Promise((resolve,reject)=>{img.onload=()=>{canvas.width=img.width;canvas.height=img.height;ctx.drawImage(img,0,0);URL.revokeObjectURL(url);resolve()};img.onerror=reject;img.src=url})}
-  updateInfo();closeEnhancementPreview();$('enhanceStatus').textContent='Restoration applied. Use Undo to return to the previous page.';toast('Image restoration applied');
+  updateInfo();closeEnhancementPreview();$('enhanceStatus').textContent='Restoration applied. Use Undo restoration to revert it.';toast('Image restoration applied');
  }catch(e){toast('Could not apply restoration: '+e.message)}
 };
 
