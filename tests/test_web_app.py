@@ -234,7 +234,7 @@ class PixelForgeWebApiTests(unittest.TestCase):
             {"type": "word", "text": "Body", "confidence": 85,
              "bbox": [12, 45, 35, 12], "font_height": 12},
         ]
-        with patch("web_app.extract_ocr_results", return_value=fake_results), \\
+        with patch("web_app.extract_ocr_results", return_value=fake_results), \
              patch("web_app.estimate_text_style", return_value={
                  "text_color": "#222222", "background_color": "#eeeeee",
                  "font_size": 15, "alignment": "left"
