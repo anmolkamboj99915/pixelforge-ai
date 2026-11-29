@@ -147,7 +147,7 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
     </aside>
     <section class="panel center-panel">
       <div class="canvas-toolbar">
-        <div class="toolbar-group"><span class="toolbar-label">WORKSPACE</span><select id="ocrLang" aria-label="OCR language" style="background:#11131c;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px;font:11px inherit"><option value="eng+hin">English + Hindi</option><option value="eng">English</option><option value="hin">Hindi</option></select><button id="ocr">✧ Run OCR</button><button id="directEdit" disabled>✎ Edit text on page</button><button id="saveTextEdits" disabled>✓ Apply text edits</button><button id="replace" disabled>Replace text</button></div>
+        <div class="toolbar-group"><span class="toolbar-label">WORKSPACE</span><select id="ocrLang" aria-label="OCR language" style="background:#11131c;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px;font:11px inherit"><option value="eng+hin">English + Hindi</option><option value="eng">English</option><option value="hin">Hindi</option></select><button id="ocr">✧ Run OCR</button><button id="analyzeLayout">▤ Analyze layout</button><button id="directEdit" disabled>✎ Edit text on page</button><button id="saveTextEdits" disabled>✓ Apply text edits</button><button id="replace" disabled>Replace text</button></div>
         <div class="toolbar-group"><button id="clearOcr">Clear OCR</button><span class="toolbar-separator"></span><span class="toolbar-label">Ctrl / ⌘ + Z to undo</span></div>
       </div>
       <div class="stage" id="stage">
@@ -310,6 +310,22 @@ async function flushPendingTextEdits(){
 }
 $('saveTextEdits').onclick=async()=>{await flushPendingTextEdits();toast('Text edits applied. You can now export the page.')};
 function renderOCR(){$('ocrList').innerHTML='';const summary=document.createElement('p');summary.className='hint';const words=ocrResults.filter(x=>x.type==='word').length,lines=ocrResults.filter(x=>x.type==='line').length,paras=ocrResults.filter(x=>x.type==='paragraph').length;summary.textContent=words+' words · '+lines+' lines · '+paras+' paragraphs · multi-pass OCR';$('ocrList').appendChild(summary);ocrResults.forEach((item,i)=>{if(item.type!=='line'&&item.type!=='word')return;const row=document.createElement('div');row.className='ocrrow'+(selectedOCR===i?' selected':'');row.innerHTML='<b>'+escapeHTML(item.type.toUpperCase())+'</b> · '+Math.round(item.confidence)+'%'+(item.confidence<50?' · REVIEW':'')+'<div>'+escapeHTML(item.text)+'</div><small>'+item.bbox.join(', ')+(item.language?' · '+escapeHTML(item.language):'')+'</small>';row.onclick=()=>{selectedOCR=i;renderOCR();const b=item.bbox;$('selectedInfo').textContent=item.type+': '+item.text+' · confidence '+Math.round(item.confidence)+'% · box '+b.join(', ');$('replace').disabled=false};$('ocrList').appendChild(row)});if(!ocrResults.length)$('ocrList').innerHTML='<p class="hint">No results yet.</p>';renderEditOverlays();if(window.PF_IMPORT_OCR)window.PF_IMPORT_OCR(ocrResults)}
+
+$('analyzeLayout').onclick=async()=>{
+ if(!canvas.width)return toast('Open a document or PDF page first');
+ const button=$('analyzeLayout');button.disabled=true;button.textContent='Analyzing…';
+ try{
+  const form=new FormData();form.append('file',await canvasFile(),'current.png');form.append('lang',$('ocrLang').value);form.append('min_confidence','20');
+  const response=await api('/api/document/structure',form),payload=await response.json();
+  ocrResults=payload.results||[];selectedOCR=null;directEditEnabled=false;
+  $('directEdit').disabled=!ocrResults.some(item=>item.type==='line');
+  $('directEdit').textContent='✎ Edit text on page';renderOCR();
+  const summary=payload.summary||{};
+  toast('Layout analyzed · '+summary.text_lines+' lines · '+summary.columns+' column(s)');
+  $('selectedInfo').textContent='Layout: '+summary.columns+' column(s), '+summary.text_lines+' text lines. Roles: '+Object.entries(summary.roles||{}).map(([k,v])=>k+' '+v).join(', ')+'. Font and background styles are estimates.';
+ }catch(error){toast(error.message)}
+ finally{button.disabled=false;button.textContent='▤ Analyze layout'}
+};
 $('clearOcr').onclick=()=>{ocrResults=[];selectedOCR=null;directEditEnabled=false;$('directEdit').disabled=true;$('directEdit').textContent='✎ Edit text on page';$('saveTextEdits').disabled=true;clearEditOverlays();renderOCR();$('replace').disabled=true;$('selectedInfo').textContent='No OCR result selected.'};
 $('directEdit').onclick=()=>{if(!ocrResults.some(x=>x.type==='line'))return toast('Run OCR first to detect editable text lines');directEditEnabled=!directEditEnabled;$('directEdit').textContent=directEditEnabled?'✎ Editing enabled':'✎ Edit text on page';$('directEdit').classList.toggle('active',directEditEnabled);renderEditOverlays();toast(directEditEnabled?'Tap any detected line, edit it, then Apply text edits':'Direct editing turned off')};
 $('replace').onclick=async()=>{if(selectedOCR===null)return;const item=ocrResults[selectedOCR],text=prompt('Replacement text:',item.text);if(text===null||!text.trim())return;try{snapshot();const f=new FormData();f.append('file',await canvasFile(),'current.png');['x','y','width','height'].forEach((k,i)=>f.append(k,item.bbox[i]));const before=canvas.toDataURL('image/png');const r=await api('/api/inpaint',f);await loadBlob(await r.blob());history=[before];redoStack=[];const b=item.bbox;ctx.fillStyle='#202020';ctx.font=Math.max(8,Math.min(240,Math.round(item.font_height*.85)))+'px Arial';ctx.textBaseline='top';ctx.fillText(text,b[0],b[1]);updateInfo();toast('Background reconstructed; replacement text added')}catch(e){toast(e.message)}};
