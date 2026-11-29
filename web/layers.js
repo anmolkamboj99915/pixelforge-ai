@@ -60,4 +60,29 @@ window.PF_GET_PROJECT=()=>({format:'pixelforge-project',version:1,layers:state.i
 const redraw=()=>{if(canvas.width)render()};new ResizeObserver(redraw).observe(canvas);window.addEventListener('resize',redraw);window.addEventListener('scroll',redraw,true);
 const mo=new MutationObserver(()=>{if(!canvas.width){state.items=[];state.active=null;state.undo=[];state.redo=[];render()}else render()});mo.observe(canvas,{attributes:true,attributeFilter:['width','height','hidden']});
 document.addEventListener('keydown',e=>{if((e.key==='Delete'||e.key==='Backspace')&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName)&&!document.activeElement.isContentEditable&&state.active){const o=active();if(o&&!o.locked){snap();state.items=state.items.filter(x=>x!==o);state.active=state.items.at(-1)?.id||null;render()}}});
+
+window.PF_AI_EXEC=(intent)=>{
+ const o=state.items.find(item=>item.id===intent.layerId)||state.items.find(item=>intent.target&&((item.text||'').toLowerCase().includes(String(intent.target).toLowerCase())||item.name.toLowerCase().includes(String(intent.target).toLowerCase())))||active();
+ const action=intent.action;
+ if(action==='undo'){if(!state.undo.length)return {ok:false,message:'There is no layer edit to undo.'};state.redo.push(JSON.stringify(state.items));state.items=JSON.parse(state.undo.pop());state.active=state.items.at(-1)?.id||null;render();return {ok:true,message:'Last layer edit undone.'}}
+ if(action==='redo'){if(!state.redo.length)return {ok:false,message:'There is no layer edit to redo.'};state.undo.push(JSON.stringify(state.items));state.items=JSON.parse(state.redo.pop());state.active=state.items.at(-1)?.id||null;render();return {ok:true,message:'Layer edit restored.'}}
+ if(action==='add_text'){if(!canvas.width)return {ok:false,message:'Open a document first.'};const item=add('text',{name:'AI text',text:intent.text||'New text',x:40,y:40,w:Math.min(360,canvas.width-50),h:Math.max(44,Number(intent.fontSize)||28)*2,fontSize:Number(intent.fontSize)||28,color:intent.color||'#202020',background:'transparent'});return {ok:true,message:'Editable text layer added. Drag it into position.' ,layerId:item.id}}
+ if(!o)return {ok:false,message:'No matching editable layer found. Run Analyze Layout or select a layer first.'};
+ if(o.locked)return {ok:false,message:'The selected layer is locked. Unlock it in Layers first.'};
+ if(!['text','table'].includes(o.type)&&!['delete','move'].includes(action))return {ok:false,message:'This command currently supports text and table layers.'};
+ snap();
+ if(action==='replace_text'&&o.type==='text'){o.text=String(intent.text||'');o.h=Math.max(o.h,o.fontSize*1.5);state.active=o.id}
+ else if(action==='set_font_size'){o.fontSize=Math.max(6,Math.min(240,Number(intent.fontSize)||o.fontSize));}
+ else if(action==='set_color'){o.color=intent.color}
+ else if(action==='set_alignment'){o.alignment=intent.alignment}
+ else if(action==='move'){o.x=Math.max(0,Math.min(canvas.width-o.w,o.x+(Number(intent.dx)||0)));o.y=Math.max(0,Math.min(canvas.height-o.h,o.y+(Number(intent.dy)||0)))}
+ else if(action==='delete'){state.items=state.items.filter(item=>item!==o);state.active=state.items.at(-1)?.id||null}
+ else if(action==='add_table_column'&&o.type==='table'){for(let row=o.rows-1;row>=0;row--)o.cells.splice((row+1)*o.cols,'0','');o.colWidths.push(1);o.cols++;o.merges=[]}
+ else if(action==='add_table_row'&&o.type==='table'){o.cells.push(...Array(o.cols).fill(''));o.rowHeights.push(1);o.rows++;o.merges=[]}
+ else if(action==='set_cell'&&o.type==='table'){const row=Math.max(1,Math.min(o.rows,Number(intent.row)||1))-1,col=Math.max(1,Math.min(o.cols,Number(intent.column)||1))-1;o.cells[row*o.cols+col]=String(intent.text||'')}
+ else {state.undo.pop();return {ok:false,message:'That edit is not supported for this layer type.'}}
+ render();return {ok:true,message:'Applied to '+o.name+'.',layerId:o.id}
+};
+window.PF_AI_LAYERS=()=>state.items.map(o=>({id:o.id,type:o.type,name:o.name,text:o.text||'',locked:o.locked}));
+
 })();
