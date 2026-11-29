@@ -317,12 +317,12 @@ $('analyzeLayout').onclick=async()=>{
  try{
   const form=new FormData();form.append('file',await canvasFile(),'current.png');form.append('lang',$('ocrLang').value);form.append('min_confidence','20');
   const response=await api('/api/document/structure',form),payload=await response.json();
-  ocrResults=payload.results||[];selectedOCR=null;directEditEnabled=false;
+  ocrResults=payload.results||[];selectedOCR=null;directEditEnabled=false;const detectedTables=payload.tables||[];if(window.PF_IMPORT_TABLES)window.PF_IMPORT_TABLES(detectedTables);
   $('directEdit').disabled=!ocrResults.some(item=>item.type==='line');
   $('directEdit').textContent='✎ Edit text on page';renderOCR();
   const summary=payload.summary||{};
-  toast('Layout analyzed · '+summary.text_lines+' lines · '+summary.columns+' column(s)');
-  $('selectedInfo').textContent='Layout: '+summary.columns+' column(s), '+summary.text_lines+' text lines. Roles: '+Object.entries(summary.roles||{}).map(([k,v])=>k+' '+v).join(', ')+'. Font and background styles are estimates.';
+  toast('Layout analyzed · '+summary.text_lines+' lines · '+summary.columns+' column(s) · '+(summary.tables_detected||0)+' table(s)');
+  $('selectedInfo').textContent='Layout: '+summary.columns+' column(s), '+summary.text_lines+' text lines. Roles: '+Object.entries(summary.roles||{}).map(([k,v])=>k+' '+v).join(', ')+'. '+(summary.tables_detected||0)+' ruled table(s) detected. Font and background styles are estimates.';
  }catch(error){toast(error.message)}
  finally{button.disabled=false;button.textContent='▤ Analyze layout'}
 };
