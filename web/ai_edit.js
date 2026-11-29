@@ -28,8 +28,11 @@ function parse(input){
  if(/^(undo|undo that|go back|last edit undo|pichla edit undo|wapas karo|undo kar do)$/i.test(s))return {action:'undo'};
  if(/^(redo|restore that)$/i.test(s))return {action:'redo'};
  if((m=s.match(/(?:add|insert)\s+(?:a\s+)?(?:new\s+)?text(?:\s+(?:saying|with|:))?\s+["“']?(.+?)["”']?$/i)))return {action:'add_text',text:m[1]};
+ if((m=s.match(/(?:text|heading|title)\s+(?:add|likh)\s+(?:karo|do)\s*[\"“']?(.+?)[\"”']?$/i)))return {action:'add_text',text:m[1]};
  if((m=s.match(/(?:replace|change|update)\s+(?:the\s+)?(?:selected\s+)?(?:text|heading|title|paragraph|layer)?\s*(?:to|with|as)\s+["“']?(.+?)["”']?$/i)))return {action:'replace_text',text:m[1],target:targetFrom(s)};
+ if((m=s.match(/(?:heading|title|text|paragraph)\s+ko\s+(.+?)\s+(?:kar do|se replace kar do|likh do)$/i)))return {action:'replace_text',text:m[1],target:''};
  if((m=s.match(/(?:font size|text size|make .*?)(?:\s+to)?\s*(\d{1,3})\s*(?:px)?/i)))return {action:'set_font_size',fontSize:Number(m[1])};
+ if((m=s.match(/(?:font size|text size|font|size)\s*(\d{1,3})\s*(?:px)?\s*(?:kar do|set kar do)?/i)))return {action:'set_font_size',fontSize:Number(m[1])};
  if((m=s.match(/(?:set|change|make)\s+(?:text\s+)?colou?r\s+(?:to\s+)?(#[0-9a-f]{6}|red|blue|black|white|green)/i))){const colors={red:'#ff0000',blue:'#0000ff',black:'#000000',white:'#ffffff',green:'#008000'};return {action:'set_color',color:colors[m[1].toLowerCase()]||m[1]}}
  if(/align.*center|center align|center mein|center kar do|beech mein/i.test(low))return {action:'set_alignment',alignment:'center'};
  if(/align.*right|right align|right mein|right kar do/i.test(low))return {action:'set_alignment',alignment:'right'};
