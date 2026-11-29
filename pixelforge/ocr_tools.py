@@ -130,6 +130,7 @@ def _build_groups(words):
     for index, line in enumerate(lines):
         group = _make_group("line", sorted(line["words"], key=lambda item: item["bbox"][0]), (0, 0, index))
         group["language"] = "mixed" if len({w.get("language") for w in line["words"]}) > 1 else line["words"][0].get("language", "unknown")
+        group["_words"] = line["words"]
         line_items.append(group)
 
     paragraphs = []
@@ -148,14 +149,11 @@ def _build_groups(words):
     for index, group_lines in enumerate(paragraphs):
         paragraph_words = []
         for line in group_lines:
-            paragraph_words.extend(
-                word for word in words
-                if word["bbox"][1] >= line["bbox"][1] - 2
-                and word["bbox"][1] + word["bbox"][3] <= line["bbox"][1] + line["bbox"][3] + 2
-                and _box_iou(word["bbox"], line["bbox"]) > 0.5
-            )
+            paragraph_words.extend(line.get("_words", []))
         if paragraph_words:
             paragraph_items.append(_make_group("paragraph", paragraph_words, (0, index)))
+    for line in line_items:
+        line.pop("_words", None)
     results = words + line_items + paragraph_items
     order = {"paragraph": 0, "line": 1, "word": 2}
     results.sort(key=lambda item: (item["bbox"][1], item["bbox"][0], order[item["type"]]))
