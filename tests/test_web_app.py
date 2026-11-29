@@ -260,6 +260,40 @@ class PixelForgeWebApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+
+    def test_document_structure_detects_ruled_table_and_maps_ocr_cells(self):
+        import cv2
+        import numpy as np
+        from unittest.mock import patch
+        pixels = np.full((160, 240, 3), 255, dtype=np.uint8)
+        for x in (20, 120, 220):
+            cv2.line(pixels, (x, 20), (x, 120), (0, 0, 0), 2)
+        for y in (20, 70, 120):
+            cv2.line(pixels, (20, y), (220, y), (0, 0, 0), 2)
+        buffer = io.BytesIO()
+        Image.fromarray(pixels).save(buffer, format="PNG")
+        fake_results = [
+            {"type": "line", "text": "Name", "confidence": 90, "bbox": [30, 32, 45, 18], "font_height": 18},
+            {"type": "line", "text": "Age", "confidence": 90, "bbox": [135, 32, 35, 18], "font_height": 18},
+            {"type": "line", "text": "Anmol", "confidence": 90, "bbox": [30, 82, 55, 18], "font_height": 18},
+        ]
+        with patch("web_app.extract_ocr_results", return_value=fake_results), \\
+             patch("web_app.estimate_text_style", return_value={"text_color": "#202020", "background_color": "#ffffff", "font_size": 15, "alignment": "left"}):
+            response = self.client.post(
+                "/api/document/structure",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("table.png", buffer.getvalue(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertGreaterEqual(payload["summary"]["tables_detected"], 1)
+        table = payload["tables"][0]
+        self.assertEqual(table["rows"], 2)
+        self.assertEqual(table["columns"], 2)
+        self.assertEqual(table["cells"][0]["text"], "Name")
+        self.assertEqual(table["cells"][1]["text"], "Age")
+        self.assertEqual(table["cells"][2]["text"], "Anmol")
+
     def test_reject_unsupported_file_extension(self):
         response = self.client.post(
             "/api/open",
