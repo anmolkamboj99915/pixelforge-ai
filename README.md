@@ -64,3 +64,13 @@ Open the browser-based editor: https://pixelforge-studio-web.onrender.com/
 The web edition is deployed as a Docker-based FastAPI service on Render. It supports image/PDF upload, multi-page PDF navigation, canvas annotations, crop/rotate/flip, text overlays, Tesseract OCR, OpenCV Telea text-area reconstruction, undo/redo, PNG/JPEG downloads and PDF export.
 
 Web edition limits: 25 MB per upload, 40 megapixels per image/rendered page, and 100 PDF pages. Uploaded documents are processed in memory for the request and are not saved as permanent user files. The free Render service may sleep when idle and take time to wake. The browser edition is a separate implementation; it does not yet reproduce every desktop feature (including editable object layers and native `.pfx` project files).
+
+### Conversational AI Edit Mode
+
+PixelForge's AI Edit Mode uses an OpenAI-compatible chat-completions endpoint. Configure these environment variables on the server (for Render, open the service's **Environment** settings):
+
+- `AI_API_KEY` — required provider API key. Keep it server-side; never put it in browser JavaScript or commit it.
+- `AI_MODEL` — model name supported by your provider (default: `gpt-4o-mini`).
+- `AI_BASE_URL` — optional API base URL (default: `https://api.openai.com/v1`; use a compatible provider's base URL if applicable).
+
+After saving environment variables, redeploy the service. The editor checks `/api/health` and shows whether the provider is connected. Without a key, supported local commands remain available; free-form conversational AI is disabled. The model proposes one validated operation at a time and the browser applies it through the editable layer engine. It does not directly rewrite scanned page pixels.
