@@ -83,6 +83,6 @@ window.PF_AI_EXEC=(intent)=>{
  else {state.undo.pop();return {ok:false,message:'That edit is not supported for this layer type.'}}
  render();return {ok:true,message:'Applied to '+o.name+'.',layerId:o.id}
 };
-window.PF_AI_LAYERS=()=>state.items.map(o=>({id:o.id,type:o.type,name:o.name,text:o.text||'',locked:o.locked}));
+window.PF_AI_LAYERS=()=>state.items.map(o=>({id:o.id,type:o.type,name:o.name,text:o.text||'',locked:o.locked,active:o.id===state.active}));
 
 })();
