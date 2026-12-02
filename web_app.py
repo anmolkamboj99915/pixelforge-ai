@@ -1,4 +1,5 @@
 from __future__ import annotations
+import httpx
 import base64, io, json, os, tempfile
 from pathlib import Path
 import fitz, cv2, numpy as np, pytesseract
