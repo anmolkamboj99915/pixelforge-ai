@@ -13,14 +13,15 @@ style.textContent=`
 #pfAiInput{min-width:0;resize:none;min-height:42px;max-height:110px;background:#0d1019;color:#f3f4f8;border:1px solid #3a4054;border-radius:9px;padding:10px;font:inherit}
 #pfAiForm button,#pfAiEdit button{background:#292343;color:#fff;border:1px solid #62528f;border-radius:8px;padding:8px 10px;cursor:pointer}
 #pfAiHint{padding:0 13px 10px;color:#9298aa;font-size:10px;line-height:1.5}
+#pfAiPending{display:none;margin:0 11px 10px;padding:10px;border:1px solid #7965b5;border-radius:10px;background:#211d32}#pfAiPending.open{display:block}#pfAiPending strong{display:block;margin-bottom:5px}#pfAiPending p{margin:0 0 9px;color:#d4d0e4;line-height:1.45;overflow-wrap:anywhere}#pfAiPending .pf-ai-actions{display:flex;gap:7px}#pfAiPending button{flex:1}#pfAiApply{background:#4c3b82!important;border-color:#a58aff!important}#pfAiCancel{background:#292d3a!important;border-color:#50566a!important}
 #pfAiToggle{position:fixed;right:18px;bottom:18px;z-index:79;background:#6e55c5;color:white;border:1px solid #a58aff;border-radius:999px;padding:11px 16px;box-shadow:0 8px 24px #0008;cursor:pointer;font-weight:700}
 `;
 document.head.appendChild(style);
 const toggle=document.createElement('button');toggle.id='pfAiToggle';toggle.textContent='✦ AI Edit Mode';document.body.appendChild(toggle);
-const panel=document.createElement('section');panel.id='pfAiEdit';panel.innerHTML='<header><div>✦ AI EDIT MODE<small>Conversational layer editor · local commands</small></div><button id="pfAiClose" aria-label="Close">×</button></header><div id="pfAiMessages"></div><div id="pfAiHint">Works with editable OCR/text/table layers. Try: “Replace heading with Annual Report”, “make selected text 24 px”, “add a column”, “undo”.</div><form id="pfAiForm"><textarea id="pfAiInput" rows="2" placeholder="Describe the edit…"></textarea><button type="submit">Send</button></form>';
+const panel=document.createElement('section');panel.id='pfAiEdit';panel.innerHTML='<header><div>✦ AI EDIT MODE<small>Conversational layer editor · local commands</small></div><button id="pfAiClose" aria-label="Close">×</button></header><div id="pfAiMessages"></div><div id="pfAiHint">Works with editable OCR/text/table layers. Proposed changes are previewed before they are applied.</div><div id="pfAiPending" aria-live="polite"><strong>Review proposed edit</strong><p id="pfAiPendingText"></p><div class="pf-ai-actions"><button id="pfAiApply" type="button">Apply edit</button><button id="pfAiCancel" type="button">Cancel</button></div></div><form id="pfAiForm"><textarea id="pfAiInput" rows="2" placeholder="Describe the edit…"></textarea><button type="submit">Send</button></form>';
 document.body.appendChild(panel);
 const $=id=>document.getElementById(id),messages=$('pfAiMessages');
-const history=[];
+const history=[];let pendingAction=null;
 function say(text,role='assistant'){const node=document.createElement('div');node.className='pf-ai-msg '+role;node.textContent=text;messages.appendChild(node);messages.scrollTop=messages.scrollHeight;history.push({role,text});}
 function targetFrom(text){const m=text.match(/(?:text|heading|title|paragraph|layer)\s+["“']?([^"”']{2,50})["”']?/i);return m?m[1].trim():''}
 function parse(input){
@@ -43,6 +44,33 @@ function parse(input){
  if(/delete|remove selected/i.test(low))return {action:'delete'};
  return null;
 }
+function describeAction(intent){
+ const names={replace_text:'Replace text',add_text:'Add text layer',set_font_size:'Change font size',set_color:'Change text color',set_alignment:'Change alignment',move:'Move layer',delete:'Delete layer',add_table_row:'Add table row',add_table_column:'Add table column',set_cell:'Edit table cell',undo:'Undo last edit',redo:'Redo last edit'};
+ const details=[];
+ if(intent.text!==undefined)details.push('Text: '+String(intent.text).slice(0,180));
+ if(intent.fontSize!==undefined)details.push('Font size: '+intent.fontSize+' px');
+ if(intent.color)details.push('Color: '+intent.color);
+ if(intent.alignment)details.push('Alignment: '+intent.alignment);
+ if(intent.dx||intent.dy)details.push('Offset: '+(intent.dx||0)+' px horizontal, '+(intent.dy||0)+' px vertical');
+ if(intent.row!==undefined||intent.column!==undefined)details.push('Cell: row '+(intent.row||'?')+', column '+(intent.column||'?'));
+ const layer=(window.PF_AI_LAYERS?window.PF_AI_LAYERS():[]).find(item=>item.id===intent.layerId)||null;
+ if(layer)details.push('Target: '+layer.name+' ('+layer.id+')');
+ if(intent.action==='delete')details.push('This operation removes the target layer.');
+ return (names[intent.action]||'Document edit')+(details.length?'\n'+details.join('\n'):'');
+}
+function propose(intent,reply=''){
+ pendingAction=intent;
+ $('pfAiPendingText').textContent=(reply?reply+'\n\n':'')+describeAction(intent);
+ $('pfAiPending').classList.add('open');
+ $('pfAiApply').focus();
+}
+$('pfAiApply').onclick=()=>{
+ if(!pendingAction)return;
+ const intent=pendingAction;pendingAction=null;$('pfAiPending').classList.remove('open');
+ const result=window.PF_AI_EXEC?window.PF_AI_EXEC(intent):{ok:false,message:'Layer editor is not ready.'};
+ say(result.message||'Operation processed.');
+};
+$('pfAiCancel').onclick=()=>{if(!pendingAction)return;pendingAction=null;$('pfAiPending').classList.remove('open');say('Proposed edit cancelled. No document changes were made.');};
 async function execute(input){
  const send=$('pfAiForm').querySelector('button[type="submit"]');
  send.disabled=true;send.textContent='…';
@@ -56,16 +84,13 @@ async function execute(input){
   if(response.ok)aiResult=await response.json();
   else if(response.status!==503){const error=await response.json().catch(()=>({detail:'AI request failed'}));throw new Error(error.detail||'AI request failed');}
   if(aiResult){
-   if(aiResult.action){
-    const result=window.PF_AI_EXEC?window.PF_AI_EXEC(aiResult.action):{ok:false,message:'Layer editor is not ready.'};
-    say((aiResult.reply?aiResult.reply+'\n':'')+(result.message||'Operation processed.'));
-   }else say(aiResult.reply||'Please clarify the requested edit.');
+   if(aiResult.action)propose(aiResult.action,aiResult.reply||'Review this proposed change before applying it.');
+   else say(aiResult.reply||'Please clarify the requested edit.');
    return;
   }
   const intent=parse(input);
   if(!intent){say('AI provider is not configured. Local command mode could not understand this instruction. Set AI_API_KEY and AI_MODEL on Render to enable natural-language editing.');return}
-  const result=window.PF_AI_EXEC?window.PF_AI_EXEC(intent):{ok:false,message:'Layer editor is not ready. Wait for the page to finish loading.'};
-  say('Local command mode: '+(result.message||'Done.')+'\nConfigure the server AI provider for full Hindi/Hinglish conversational understanding.');
+  propose(intent,'Local command mode · review this change before applying it.');
  }catch(error){say('AI edit failed: '+error.message+' No layer changes were applied.')}
  finally{send.disabled=false;send.textContent='Send';}
 }
