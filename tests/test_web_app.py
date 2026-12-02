@@ -28,6 +28,13 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "ok")
         self.assertIn("ocr", response.json())
 
+    def test_ai_edit_requires_provider_configuration(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"AI_API_KEY": ""}):
+            response = self.client.post("/api/ai/edit", json={"message": "Make the heading blue", "layers": [], "history": []})
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("AI_API_KEY", response.json()["detail"])
+
     def test_open_image_returns_png_and_metadata(self):
         response = self.client.post(
             "/api/open",
