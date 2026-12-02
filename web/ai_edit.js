@@ -43,16 +43,40 @@ function parse(input){
  if(/delete|remove selected/i.test(low))return {action:'delete'};
  return null;
 }
-function execute(input){
- const intent=parse(input);
- if(!intent){say('I could not map that instruction to a safe layer edit. Try a specific command such as “replace selected text with Approved”, “set font size 20”, “align center”, “add a row”, or “undo”.');return}
- const result=window.PF_AI_EXEC?window.PF_AI_EXEC(intent):{ok:false,message:'Layer editor is not ready. Wait for the page to finish loading.'};
- say(result.message||'Done.');
+async function execute(input){
+ const send=$('pfAiForm').querySelector('button[type="submit"]');
+ send.disabled=true;send.textContent='…';
+ try{
+  let aiResult=null;
+  const response=await fetch('/api/ai/edit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+   message:input,
+   layers:window.PF_AI_LAYERS?window.PF_AI_LAYERS():[],
+   history:history.slice(-13,-1)
+  })});
+  if(response.ok)aiResult=await response.json();
+  else if(response.status!==503){const error=await response.json().catch(()=>({detail:'AI request failed'}));throw new Error(error.detail||'AI request failed');}
+  if(aiResult){
+   if(aiResult.action){
+    const result=window.PF_AI_EXEC?window.PF_AI_EXEC(aiResult.action):{ok:false,message:'Layer editor is not ready.'};
+    say((aiResult.reply?aiResult.reply+'\n':'')+(result.message||'Operation processed.'));
+   }else say(aiResult.reply||'Please clarify the requested edit.');
+   return;
+  }
+  const intent=parse(input);
+  if(!intent){say('AI provider is not configured. Local command mode could not understand this instruction. Set AI_API_KEY and AI_MODEL on Render to enable natural-language editing.');return}
+  const result=window.PF_AI_EXEC?window.PF_AI_EXEC(intent):{ok:false,message:'Layer editor is not ready. Wait for the page to finish loading.'};
+  say('Local command mode: '+(result.message||'Done.')+'\nConfigure the server AI provider for full Hindi/Hinglish conversational understanding.');
+ }catch(error){say('AI edit failed: '+error.message+' No layer changes were applied.')}
+ finally{send.disabled=false;send.textContent='Send';}
 }
 toggle.onclick=()=>{panel.classList.toggle('open');toggle.style.display=panel.classList.contains('open')?'none':'block';if(panel.classList.contains('open'))$('pfAiInput').focus()};
 $('pfAiClose').onclick=()=>{panel.classList.remove('open');toggle.style.display='block'};
 $('pfAiForm').addEventListener('submit',event=>{event.preventDefault();const value=$('pfAiInput').value.trim();if(!value)return;$('pfAiInput').value='';say(value,'user');execute(value)});
 $('pfAiInput').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('pfAiForm').requestSubmit()}});
-say('AI Edit Mode is ready. Open a document, run Analyze Layout to create OCR layers, then describe an edit. Changes are applied to editable layers and can be undone.');
+fetch('/api/health').then(r=>r.json()).then(info=>{
+ const subtitle=panel.querySelector('header small');
+ if(info.ai_edit_ready){subtitle.textContent='AI connected · Hindi / English / Hinglish';say('AI provider connected. Describe the document change you want.');}
+ else{subtitle.textContent='Local commands · AI provider not configured';say('Local command mode is ready. Set AI_API_KEY and AI_MODEL in Render Environment to enable full conversational AI.');}
+}).catch(()=>say('AI status could not be checked. Local command mode is available.'));
 window.PF_AI_CHAT_HISTORY=()=>history.slice();
 })();
