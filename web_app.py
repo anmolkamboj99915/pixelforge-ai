@@ -544,13 +544,24 @@ async def export_pdf(file:UploadFile=File(...), edited_pages:str=Form(...)):
 
 
 
+def ensure_local_project_memory(request: Request) -> None:
+    # Project memory is intentionally local-only; do not expose private editing history on Render.
+    if os.getenv("RENDER", "").lower() == "true":
+        raise HTTPException(404, "Project memory is available only in the local VS Code server.")
+    host = request.client.host if request.client else ""
+    if host not in {"127.0.0.1", "::1", "testclient"}:
+        raise HTTPException(403, "Project memory is restricted to the local machine.")
+
+
 @app.get("/api/projects")
 async def api_list_projects():
+    ensure_local_project_memory(Request(scope={"type": "http", "method": "GET", "path": "/api/projects", "headers": [], "client": ("127.0.0.1", 0)}))
     return {"projects": list_projects()}
 
 
 @app.post("/api/projects")
 async def api_create_project(request: Request):
+    ensure_local_project_memory(request)
     try:
         payload = await request.json()
     except Exception as exc:
@@ -562,6 +573,7 @@ async def api_create_project(request: Request):
 
 @app.get("/api/projects/{project_id}")
 async def api_get_project(project_id: str):
+    ensure_local_project_memory(request)
     project = get_project(project_id)
     if project is None:
         raise HTTPException(404, "Project memory was not found.")
@@ -570,6 +582,7 @@ async def api_get_project(project_id: str):
 
 @app.post("/api/projects/{project_id}/events")
 async def api_append_project_event(project_id: str, request: Request):
+    ensure_local_project_memory(request)
     try:
         payload = await request.json()
     except Exception as exc:
@@ -593,6 +606,7 @@ async def api_append_project_event(project_id: str, request: Request):
 
 @app.put("/api/projects/{project_id}/state")
 async def api_save_project_state(project_id: str, request: Request):
+    ensure_local_project_memory(request)
     try:
         payload = await request.json()
     except Exception as exc:
