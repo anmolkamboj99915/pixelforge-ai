@@ -117,3 +117,9 @@ PixelForge's AI Edit Mode uses an OpenAI-compatible chat-completions endpoint. C
 - `AI_BASE_URL` — optional API base URL (default: `https://api.openai.com/v1`; use a compatible provider's base URL if applicable).
 
 After saving environment variables, redeploy the service. The editor checks `/api/health` and shows whether the provider is connected. Without a key, supported local commands remain available; free-form conversational AI is disabled. The model proposes one validated operation at a time and the browser applies it through the editable layer engine. It does not directly rewrite scanned page pixels.
+
+### Coordinate-based editable Word reconstruction
+
+The editable DOCX export now uses source-image pixel coordinates to position OCR text and preserved QR/barcode crops. It calculates a proportional Word page size, applies a single uniform pixel-to-point scale, and maps each text line's left/right offsets and line height into Word paragraph geometry. Detected text background shading is retained where the OCR style estimator can measure it. This improves relative placement over a simple reading-order export.
+
+This remains a reconstruction, not recovery of the original source file: font families, vector rules, logos and arbitrary shapes are not inferred as native editable objects. Ruled tables are still exported as editable Word tables on a separate page; the unchanged source image remains the fidelity reference.
