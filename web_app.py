@@ -10,10 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from pixelforge.ocr_tools import extract_ocr_results, estimate_text_style
+from pixelforge.docx_layout import calculate_page_geometry, pixel_box_to_word_points
 from project_memory import initialize_memory, create_project, list_projects, get_project, append_event, save_project_state
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -409,26 +410,18 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
 
         document = Document()
         section = document.sections[0]
-        # Use the source aspect ratio, capped to a practical Word page size.
-        page_width = 8.27
-        page_height = max(5.0, min(11.69, page_width * image.height / max(1, image.width)))
-        if image.height < image.width:
-            page_width, page_height = 11.69, max(5.0, min(8.27, 11.69 * image.height / image.width))
+        # Keep the Word page proportional to the source and fit both axes with one scale.
+        page_geometry = calculate_page_geometry(image.width, image.height)
+        page_width = page_geometry["page_width_inches"]
+        page_height = page_geometry["page_height_inches"]
+        scale = page_geometry["scale_points_per_pixel"]
         section.page_width = Inches(page_width)
         section.page_height = Inches(page_height)
-        section.top_margin = Inches(0.45)
-        section.bottom_margin = Inches(0.45)
-        section.left_margin = Inches(0.45)
-        section.right_margin = Inches(0.45)
-        usable_width_pt = (page_width - 0.9) * 72
-        scale = usable_width_pt / image.width
-
-        title = document.add_paragraph()
-        title.paragraph_format.space_after = Pt(4)
-        run = title.add_run("Editable reconstruction")
-        run.bold = True
-        run.font.size = Pt(8)
-        run.font.color.rgb = RGBColor(110, 110, 110)
+        section.top_margin = Inches(page_geometry["margin_inches"])
+        section.bottom_margin = Inches(page_geometry["margin_inches"])
+        section.left_margin = Inches(page_geometry["margin_inches"])
+        section.right_margin = Inches(page_geometry["margin_inches"])
+        document.core_properties.title = f"{Path(file.filename or 'document').stem} — editable reconstruction"
 
         table_boxes = [table["bbox"] for table in tables]
         code_boxes = [code["bbox"] for code in preserved_codes]
@@ -448,24 +441,30 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                 or any(cx <= center_x < cx + cw and cy <= center_y < cy + ch for cx, cy, cw, ch in code_boxes)
             ):
                 continue
+            geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
             if object_type == "code":
                 paragraph = document.add_paragraph()
-                paragraph.paragraph_format.left_indent = Pt(max(0, x * scale))
+                paragraph.paragraph_format.left_indent = Pt(geometry["left_points"])
+                paragraph.paragraph_format.right_indent = Pt(geometry["right_points"])
                 vertical_gap = max(0, y - previous_line_bottom)
                 paragraph.paragraph_format.space_before = Pt(vertical_gap * scale)
-                paragraph.paragraph_format.space_after = Pt(1)
+                paragraph.paragraph_format.space_after = Pt(0)
+                paragraph.paragraph_format.line_spacing = Pt(max(1, geometry["height_points"]))
+                paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
                 previous_line_bottom = y + box_height
                 crop_stream = io.BytesIO()
                 item["image"].save(crop_stream, format="PNG")
                 crop_stream.seek(0)
-                picture_width = max(0.12, min(box_width * scale / 72, page_width - 0.9))
-                paragraph.add_run().add_picture(crop_stream, width=Inches(picture_width))
+                paragraph.add_run().add_picture(crop_stream, width=Inches(max(0.12, geometry["width_points"] / 72)))
                 continue
             paragraph = document.add_paragraph()
-            paragraph.paragraph_format.left_indent = Pt(max(0, x * scale))
+            paragraph.paragraph_format.left_indent = Pt(geometry["left_points"])
+            paragraph.paragraph_format.right_indent = Pt(geometry["right_points"])
             vertical_gap = max(0, y - previous_line_bottom)
             paragraph.paragraph_format.space_before = Pt(vertical_gap * scale)
-            paragraph.paragraph_format.space_after = Pt(max(0.5, box_height * scale * 0.12))
+            paragraph.paragraph_format.space_after = Pt(0)
+            paragraph.paragraph_format.line_spacing = Pt(max(1, geometry["height_points"]))
+            paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
             previous_line_bottom = y + box_height
             paragraph.paragraph_format.keep_together = True
             style = item.get("style") or {}
@@ -478,6 +477,11 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                     run.font.color.rgb = RGBColor.from_string(color[1:].upper())
                 except ValueError:
                     pass
+            background = str(style.get("background_color", "")).strip()
+            if len(background) == 7 and background.startswith("#") and background.lower() not in {"#ffffff", "#fffefe"}:
+                shading = OxmlElement("w:shd")
+                shading.set(qn("w:fill"), background[1:].upper())
+                run._r.get_or_add_rPr().append(shading)
             role = item.get("layout", {}).get("role")
             if role in {"title", "heading"}:
                 run.bold = True
