@@ -274,14 +274,29 @@ async def analyze_document_structure(file: UploadFile = File(...), lang: str = F
 
 
 @app.post("/api/export/docx")
-async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20)):
+async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0)):
     """Build a DOCX with native editable OCR text/tables and an exact source-image reference page."""
     if lang not in {"eng", "hin", "eng+hin"}:
         raise HTTPException(400, "Supported OCR languages are eng, hin and eng+hin.")
     if not 0 <= min_confidence <= 100:
         raise HTTPException(400, "Confidence must be between 0 and 100.")
     data = await read_upload(file)
-    image = image_from_bytes(data)
+    if data[:5] == b"%PDF-":
+        try:
+            with fitz.open(stream=data, filetype="pdf") as pdf:
+                if pdf.is_encrypted and not pdf.authenticate(""):
+                    raise HTTPException(400, "Password-protected PDFs are not supported.")
+                if page_index < 0 or page_index >= len(pdf):
+                    raise HTTPException(400, "PDF page number is out of range.")
+                page = pdf[page_index]
+                pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(400, "Could not render the selected PDF page.") from exc
+    else:
+        image = image_from_bytes(data)
     fd, image_path = tempfile.mkstemp(suffix=".png")
     try:
         with os.fdopen(fd, "wb") as target:
