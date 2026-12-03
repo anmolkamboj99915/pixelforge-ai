@@ -237,6 +237,50 @@ def _detect_rule_segments(image: Image.Image, tables: list[dict]) -> list[dict]:
     return rules
 
 
+
+def _detect_shaded_regions(image: Image.Image, tables: list[dict], rules: list[dict], codes: list[dict]) -> list[dict]:
+    """Detect broad, nearly uniform non-white rectangular fills conservatively."""
+    rgb = np.asarray(image.convert("RGB))
+    height, width = rgb.shape[:2]
+    if width < 80 or height < 80:
+        return []
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    saturation, value = hsv[:, :, 1], hsv[:, :, 2]
+    candidate = (
+        ((saturation >= 18) & (value >= 145)) |
+        ((gray >= 178) & (gray <= 247) & (saturation < 28))
+    ).astype(np.uint8) * 255
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(3, width // 110), max(3, height // 110)))
+    candidate = cv2.morphologyEx(candidate, cv2.MORPH_CLOSE, kernel)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(candidate, 8)
+    excluded = ([table["bbox"] for table in tables] +
+                [rule["bbox"] for rule in rules] +
+                [code["bbox"] for code in codes])
+    regions = []
+    for label in range(1, count):
+        x, y, box_w, box_h, area = [int(v) for v in stats[label]]
+        if box_w < max(24, int(width * 0.035)) or box_h < max(8, int(height * 0.012)):
+            continue
+        if area < max(160, int(width * height * 0.0007)) or (box_w > width * 0.96 and box_h > height * 0.96):
+            continue
+        roi = rgb[y:y + box_h, x:x + box_w].reshape(-1, 3)
+        fill = np.median(roi, axis=0)
+        spread = np.percentile(np.abs(roi.astype(np.float32) - fill), 80)
+        if spread > 26 or float(fill.mean()) > 249 or float(fill.mean()) < 155:
+            continue
+        if any(x < bx + bw and x + box_w > bx and y < by + bh and y + box_h > by
+               for bx, by, bw, bh in excluded):
+            continue
+        regions.append({
+            "bbox": [x, y, box_w, box_h],
+            "fill": "".join("%02X" % int(round(channel)) for channel in fill),
+            "confidence": "conservative-flat-region",
+        })
+    regions.sort(key=lambda item: (item["bbox"][1], item["bbox"][0]))
+    return regions
+
+
 @app.post("/api/document/structure")
 async def analyze_document_structure(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0)):
     """Return OCR text blocks enriched with approximate layout and style metadata."""
@@ -460,6 +504,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         tables = _detect_table_structures(image, lines)
         rule_segments = _detect_rule_segments(image, tables)
         preserved_codes = _detect_preserved_codes(image)
+        shaded_regions = _detect_shaded_regions(image, tables, rule_segments, preserved_codes)
 
         document = Document()
         section = document.sections[0]
@@ -491,9 +536,47 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         ] + [
             (rule["bbox"][1], rule["bbox"][0], "rule", rule)
             for rule in rule_segments
+        ] + [
+            (region["bbox"][1], region["bbox"][0], "shaded_region", region)
+            for region in shaded_regions
         ]
         for _, _, object_type, item in sorted(page_objects, key=lambda value: (value[0], value[1])):
             x, y, box_width, box_height = item["bbox"]
+            if object_type == "shaded_region":
+                geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
+                vertical_gap = max(0, y - previous_line_bottom)
+                shaded_table = document.add_table(rows=1, cols=1)
+                shaded_table.autofit = False
+                shaded_table.columns[0].width = Pt(geometry["width_points"])
+                shaded_cell = shaded_table.cell(0, 0)
+                shaded_cell.width = Pt(geometry["width_points"])
+                shaded_cell.text = ""
+                shaded_cell.vertical_alignment = 1
+                cell_properties = shaded_cell._tc.get_or_add_tcPr()
+                shading = OxmlElement("w:shd")
+                shading.set(qn("w:fill"), item["fill"])
+                cell_properties.append(shading)
+                borders = OxmlElement("w:tcBorders")
+                for edge_name in ("top", "left", "bottom", "right", "insideH", "insideV"):
+                    edge = OxmlElement("w:" + edge_name)
+                    edge.set(qn("w:val"), "nil")
+                    borders.append(edge)
+                cell_properties.append(borders)
+                table_properties = shaded_table._tbl.tblPr
+                table_indent = OxmlElement("w:tblInd")
+                table_indent.set(qn("w:w"), str(int(round(geometry["left_points"] * 20))))
+                table_indent.set(qn("w:type"), "dxa")
+                table_properties.append(table_indent)
+                row = shaded_table.rows[0]
+                row.height = Pt(max(1, geometry["height_points"]))
+                row.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
+                spacer = document.add_paragraph()
+                spacer.paragraph_format.space_before = Pt(vertical_gap * scale)
+                spacer.paragraph_format.space_after = Pt(0)
+                spacer.paragraph_format.line_spacing = Pt(1)
+                spacer.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+                previous_line_bottom = y + box_height
+                continue
             if object_type == "rule":
                 geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
                 paragraph = document.add_paragraph()
@@ -654,6 +737,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                    "X-Preserved-Code-Count": str(len(preserved_codes)),
                    "X-Preserved-Code-Types": ",".join(code["kind"] for code in preserved_codes),
                    "X-OCR-Correction-Count": str(len(correction_items)),
+                   "X-Shaded-Region-Count": str(len(shaded_regions)),
                    "X-Docx-Mode": "editable-text-with-original-reference-and-preserved-codes"}
         return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
     finally:
