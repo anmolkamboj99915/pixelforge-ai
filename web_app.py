@@ -538,6 +538,39 @@ def _detect_preserved_codes(image: Image.Image) -> list[dict]:
     return detected
 
 
+
+def _anchor_word_picture(picture, left_points: float, top_points: float, margin_inches: float) -> None:
+    """Convert a python-docx inline picture into an independently movable page-anchored object."""
+    anchor = picture._inline
+    anchor.tag = qn("wp:anchor")
+    for name, value in {
+        "distT": "0", "distB": "0", "distL": "0", "distR": "0",
+        "simplePos": "0", "relativeHeight": "251658240",
+        "behindDoc": "0", "locked": "0", "layoutInCell": "1", "allowOverlap": "1",
+    }.items():
+        anchor.set(name, value)
+
+    simple_position = OxmlElement("wp:simplePos")
+    simple_position.set("x", "0")
+    simple_position.set("y", "0")
+    horizontal = OxmlElement("wp:positionH")
+    horizontal.set("relativeFrom", "page")
+    horizontal_offset = OxmlElement("wp:posOffset")
+    horizontal_offset.text = str(int(round((left_points + margin_inches * 72) * 12700)))
+    horizontal.append(horizontal_offset)
+    vertical = OxmlElement("wp:positionV")
+    vertical.set("relativeFrom", "page")
+    vertical_offset = OxmlElement("wp:posOffset")
+    vertical_offset.text = str(int(round((top_points + margin_inches * 72) * 12700)))
+    vertical.append(vertical_offset)
+    wrap = OxmlElement("wp:wrapNone")
+
+    anchor.insert(0, simple_position)
+    anchor.insert(1, horizontal)
+    anchor.insert(2, vertical)
+    anchor.insert(5, wrap)
+
+
 @app.post("/api/export/docx")
 async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0), corrections: str = Form("[]")):
     """Build a DOCX with native editable OCR text/tables and an exact source-image reference page."""
@@ -768,18 +801,23 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
             geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
             if object_type in {"code", "graphic"}:
                 paragraph = document.add_paragraph()
-                paragraph.paragraph_format.left_indent = Pt(geometry["left_points"])
-                paragraph.paragraph_format.right_indent = Pt(geometry["right_points"])
-                vertical_gap = max(0, y - previous_line_bottom)
-                paragraph.paragraph_format.space_before = Pt(vertical_gap * scale)
+                paragraph.paragraph_format.left_indent = Pt(0)
+                paragraph.paragraph_format.right_indent = Pt(0)
+                paragraph.paragraph_format.space_before = Pt(0)
                 paragraph.paragraph_format.space_after = Pt(0)
-                paragraph.paragraph_format.line_spacing = Pt(max(1, geometry["height_points"]))
+                paragraph.paragraph_format.line_spacing = Pt(1)
                 paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
-                previous_line_bottom = y + box_height
+                previous_line_bottom = max(previous_line_bottom, y + box_height)
                 crop_stream = io.BytesIO()
                 item["image"].save(crop_stream, format="PNG")
                 crop_stream.seek(0)
-                paragraph.add_run().add_picture(crop_stream, width=Inches(max(0.12, geometry["width_points"] / 72)))
+                picture = paragraph.add_run().add_picture(
+                    crop_stream, width=Inches(max(0.12, geometry["width_points"] / 72))
+                )
+                _anchor_word_picture(
+                    picture, geometry["left_points"], geometry["top_points"],
+                    page_geometry["margin_inches"],
+                )
                 continue
             paragraph = document.add_paragraph()
             paragraph.paragraph_format.left_indent = Pt(geometry["left_points"])
