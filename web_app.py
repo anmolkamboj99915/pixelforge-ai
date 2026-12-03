@@ -2,6 +2,7 @@ from __future__ import annotations
 import httpx
 import base64, io, json, os, tempfile
 from pathlib import Path
+from dotenv import load_dotenv
 import fitz, cv2, numpy as np, pytesseract
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -10,6 +11,7 @@ from PIL import Image, ImageOps
 from pixelforge.ocr_tools import extract_ocr_results, estimate_text_style
 
 BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 WEB_DIR = BASE_DIR / "web"
 MAX_UPLOAD = 25 * 1024 * 1024
 MAX_PIXELS = 40_000_000
