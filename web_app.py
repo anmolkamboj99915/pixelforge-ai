@@ -11,6 +11,7 @@ from PIL import Image, ImageOps
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.enum.table import WD_ROW_HEIGHT_RULE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from pixelforge.ocr_tools import extract_ocr_results, estimate_text_style
@@ -491,7 +492,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                     ]
                     if row_heights:
                         row.height = Pt(max(1, sum(row_heights) / len(row_heights) * scale))
-                        row.height_rule = 2
+                        row.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
                 # Word places tables in document flow; the indent and preceding spacing
                 # preserve their horizontal and approximate vertical source coordinates.
                 previous_line_bottom = y + box_height
