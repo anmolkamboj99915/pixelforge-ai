@@ -455,5 +455,51 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+    def test_docx_coordinate_geometry_preserves_source_ratio_and_pixel_offsets(self):
+        from pixelforge.docx_layout import calculate_page_geometry, pixel_box_to_word_points
+
+        geometry = calculate_page_geometry(4000, 6000)
+        self.assertAlmostEqual(
+            geometry["page_width_inches"] / geometry["page_height_inches"],
+            4000 / 6000,
+            places=6,
+        )
+        self.assertLessEqual(geometry["page_height_inches"], 16.54)
+        box = pixel_box_to_word_points([100, 200, 500, 80], 4000, geometry["scale_points_per_pixel"])
+        self.assertAlmostEqual(box["left_points"], 100 * geometry["scale_points_per_pixel"])
+        self.assertAlmostEqual(box["width_points"], 500 * geometry["scale_points_per_pixel"])
+        self.assertAlmostEqual(box["right_points"], 3400 * geometry["scale_points_per_pixel"])
+
+    def test_editable_docx_uses_coordinate_based_paragraph_geometry(self):
+        from unittest.mock import patch
+        from docx import Document
+        from docx.shared import Pt
+        from docx.enum.text import WD_LINE_SPACING
+
+        fake_results = [
+            {"type": "line", "text": "Positioned heading", "confidence": 95,
+             "bbox": [20, 15, 100, 20], "font_height": 20},
+        ]
+        with (
+            patch("web_app.extract_ocr_results", return_value=fake_results),
+            patch("web_app.estimate_text_style", return_value={
+                "text_color": "#202020", "background_color": "#ffffff",
+                "font_size": 12, "alignment": "left"
+            }),
+            patch("web_app._detect_preserved_codes", return_value=[]),
+        ):
+            response = self.client.post(
+                "/api/export/docx",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("positioned.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        document = Document(io.BytesIO(response.content))
+        paragraph = next(p for p in document.paragraphs if p.text == "Positioned heading")
+        self.assertGreater(paragraph.paragraph_format.left_indent, Pt(0))
+        self.assertGreater(paragraph.paragraph_format.right_indent, Pt(0))
+        self.assertEqual(paragraph.paragraph_format.line_spacing_rule, WD_LINE_SPACING.EXACTLY)
+
+
 if __name__ == "__main__":
     unittest.main()
