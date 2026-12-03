@@ -338,6 +338,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         run.font.color.rgb = RGBColor(110, 110, 110)
 
         table_boxes = [table["bbox"] for table in tables]
+        previous_line_bottom = 0
         for item in sorted(lines, key=lambda value: (value["bbox"][1], value["bbox"][0])):
             x, y, box_width, box_height = item["bbox"]
             center_x, center_y = x + box_width / 2, y + box_height / 2
@@ -346,8 +347,10 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                 continue
             paragraph = document.add_paragraph()
             paragraph.paragraph_format.left_indent = Pt(max(0, x * scale))
-            paragraph.paragraph_format.space_before = Pt(max(0, y * scale * 0.45))
+            vertical_gap = max(0, y - previous_line_bottom)
+            paragraph.paragraph_format.space_before = Pt(vertical_gap * scale)
             paragraph.paragraph_format.space_after = Pt(max(0.5, box_height * scale * 0.12))
+            previous_line_bottom = y + box_height
             paragraph.paragraph_format.keep_together = True
             style = item.get("style") or {}
             font_size = max(5, min(48, float(style.get("font_size", max(8, box_height * 0.72))) * scale))
