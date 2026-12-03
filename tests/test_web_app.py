@@ -646,7 +646,7 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["X-Preserved-Graphic-Count"], "1")
         document = Document(io.BytesIO(response.content))
-        self.assertEqual(len(document.inline_shapes), 1)
+        self.assertEqual(len(document.inline_shapes), 2)  # Graphic plus unchanged reference image.
         self.assertGreater(document.inline_shapes[0].width, 0)
 
 
