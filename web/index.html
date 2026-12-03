@@ -348,7 +348,7 @@ $('saveDocx').onclick=async()=>{
  if(!source)return toast('Open an image or PDF page first');
  const button=$('saveDocx');button.disabled=true;button.textContent='Building editable Word…';
  try{
-  const form=new FormData();form.append('file',source,source.name);form.append('lang',$('ocrLang').value);form.append('min_confidence','20');
+  const form=new FormData();form.append('file',source,source.name);form.append('lang',$('ocrLang').value);form.append('min_confidence','20');form.append('page_index',String(pageIndex));
   const response=await fetch('/api/export/docx',{method:'POST',body:form});
   if(!response.ok){let message='DOCX export failed';try{message=(await response.json()).detail||message}catch{}throw new Error(message)}
   const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=(source.name.replace(/\\.[^.]+$/,'')||'document')+'_editable.docx';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
