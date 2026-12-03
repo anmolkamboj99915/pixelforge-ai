@@ -133,3 +133,8 @@ The DOCX exporter makes a conservative pass for broad, nearly uniform pastel or 
 ### Independent logo and graphic objects
 
 Image-to-Word export now makes a conservative pass for larger non-text graphic regions. It suppresses OCR line boxes, tables, rules, QR/barcode crops and detected shaded regions before extracting candidate artwork. Accepted regions are inserted as separate inline Word pictures with source-coordinate indents and spacing, so they can be selected, resized and moved independently in Word. This is raster extraction, not vector/logo reconstruction. Small icons, graphics touching text, transparent artwork on white backgrounds and large photographic areas may be missed; the unchanged source reference page is retained.
+
+
+### Source-versus-canvas comparison
+
+The web editor's **Compare source / current canvas** control opens a side-by-side view of the unchanged uploaded image (or currently selected PDF page) and the current editable canvas. The comparison helps inspect edits before export. It compares canvas state; it does not claim to render the DOCX file or reproduce Microsoft Word's final pagination.
