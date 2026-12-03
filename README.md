@@ -47,6 +47,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 Install Tesseract OCR separately and ensure `tesseract.exe` is on PATH. If installed elsewhere, set `pytesseract.pytesseract.tesseract_cmd` in `pixelforge/ocr_tools.py`.
 
 ## Known limitations
+- Image-to-Editable Word export creates native editable OCR text and detected native Word tables, then includes the exact original image on a separate reference page to retain QR/barcodes, logos, signatures, fine rules and visual details. Text positioning, font metrics, shading and table detection are approximations; the output is not a pixel-perfect reconstruction. Review and correct OCR before relying on the DOCX.
 - This is an early editor foundation, not a trained AI model.
 - OCR detects words and groups them into lines and paragraphs using Tesseract layout metadata. It reports confidence and bounding boxes, but does not identify the original font family, reproduce exact typography, or reconstruct original PDF text objects.
 - OCR replacement uses OpenCV Telea inpainting on the selected OCR bounding box. It is a local raster reconstruction, not semantic AI inpainting: large paragraphs, gradients, repeating patterns, overlapping graphics and complex backgrounds may produce blur or artifacts. Text colour and size are estimated; original font family and exact typography are not recovered. The underlying source pixels/text are not deleted; the reconstructed patch covers them visually.
@@ -74,6 +75,10 @@ To start manually after setup:
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn web_app:app --host 127.0.0.1 --port 8000 --reload
 ```
+
+### Image to Editable Word (DOCX)
+
+Use **Image → Editable Word (DOCX)** in the Export panel after opening an image or a PDF page. The exporter creates native Word text and detected tables from OCR, with approximate positioning and text styling. It also embeds the original image unchanged on a separate reference page so QR codes, barcodes, logos, signatures, fine rules and background artwork remain intact. The original image is not silently replaced or discarded. OCR requires Tesseract and its selected language packs. This first reconstruction pass is not pixel-perfect: original fonts, exact spacing, complex shading and borderless tables may need manual correction. PDF uploads export the currently selected page image; use one page at a time.
 
 ### Persistent project memory and edit history
 
