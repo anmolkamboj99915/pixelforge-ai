@@ -432,9 +432,70 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         ] + [
             (code["bbox"][1], code["bbox"][0], "code", code)
             for code in preserved_codes
+        ] + [
+            (table["bbox"][1], table["bbox"][0], "table", table)
+            for table in tables
         ]
         for _, _, object_type, item in sorted(page_objects, key=lambda value: (value[0], value[1])):
             x, y, box_width, box_height = item["bbox"]
+            if object_type == "table":
+                geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
+                vertical_gap = max(0, y - previous_line_bottom)
+                word_table = document.add_table(rows=item["rows"], cols=item["columns"])
+                word_table.style = "Table Grid"
+                word_table.autofit = False
+                table_properties = word_table._tbl.tblPr
+                table_indent = OxmlElement("w:tblInd")
+                table_indent.set(qn("w:w"), str(int(round(geometry["left_points"] * 20))))
+                table_indent.set(qn("w:type"), "dxa")
+                table_properties.append(table_indent)
+                column_widths = []
+                for column in range(item["columns"]):
+                    widths = [
+                        cell["bbox"][2] for cell in item["cells"]
+                        if cell["column"] == column
+                    ]
+                    column_widths.append(max(1, (sum(widths) / len(widths)) if widths else box_width / item["columns"]))
+                total_width = sum(column_widths) or 1
+                for column, width_pixels in enumerate(column_widths):
+                    width_points = geometry["width_points"] * width_pixels / total_width
+                    word_table.columns[column].width = Pt(width_points)
+                    for row in word_table.rows:
+                        row.cells[column].width = Pt(width_points)
+                for cell_data in item["cells"]:
+                    cell = word_table.cell(cell_data["row"], cell_data["column"])
+                    cell.width = Pt(geometry["width_points"] * column_widths[cell_data["column"]] / total_width)
+                    cell.text = cell_data.get("text", "")
+                    cell.vertical_alignment = 1
+                    bx, by, bw, bh = cell_data["bbox"]
+                    crop = np.asarray(image.convert("RGB"))[by:by + bh, bx:bx + bw]
+                    if crop.size:
+                        mean = crop.reshape(-1, 3).mean(axis=0)
+                        if float(mean.mean()) < 245:
+                            shade = OxmlElement("w:shd")
+                            shade.set(qn("w:fill"), "".join(f"{int(v):02X}" for v in mean))
+                            cell._tc.get_or_add_tcPr().append(shade)
+                    for paragraph in cell.paragraphs:
+                        paragraph.paragraph_format.space_before = Pt(0)
+                        paragraph.paragraph_format.space_after = Pt(0)
+                        paragraph.paragraph_format.line_spacing = 1
+                        for run in paragraph.runs:
+                            run.font.size = Pt(max(5, min(24, bh * scale * 0.65)))
+                for row_index, row in enumerate(word_table.rows):
+                    row_heights = [
+                        cell["bbox"][3] for cell in item["cells"]
+                        if cell["row"] == row_index
+                    ]
+                    if row_heights:
+                        row.height = Pt(max(1, sum(row_heights) / len(row_heights) * scale))
+                        row.height_rule = 2
+                spacer = document.add_paragraph()
+                spacer.paragraph_format.space_before = Pt(vertical_gap * scale)
+                spacer.paragraph_format.space_after = Pt(0)
+                # Word places tables in document flow; the indent and preceding spacing
+                # preserve their horizontal and approximate vertical source coordinates.
+                previous_line_bottom = y + box_height
+                continue
             center_x, center_y = x + box_width / 2, y + box_height / 2
             if object_type == "text" and (
                 any(tx <= center_x < tx + tw and ty <= center_y < ty + th for tx, ty, tw, th in table_boxes)
@@ -491,27 +552,6 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
             paragraph.alignment = {"center": WD_ALIGN_PARAGRAPH.CENTER,
                                    "right": WD_ALIGN_PARAGRAPH.RIGHT,
                                    "justify": WD_ALIGN_PARAGRAPH.JUSTIFY}.get(alignment, WD_ALIGN_PARAGRAPH.LEFT)
-
-        if tables:
-            document.add_page_break()
-            heading = document.add_paragraph()
-            heading.add_run("Detected editable tables").bold = True
-            for detected in tables:
-                word_table = document.add_table(rows=detected["rows"], cols=detected["columns"])
-                word_table.style = "Table Grid"
-                for cell_data in detected["cells"]:
-                    cell = word_table.cell(cell_data["row"], cell_data["column"])
-                    cell.text = cell_data.get("text", "")
-                    # Preserve approximate cell background shade where measurable.
-                    bx, by, bw, bh = cell_data["bbox"]
-                    crop = np.asarray(image.convert("RGB"))[by:by + bh, bx:bx + bw]
-                    if crop.size:
-                        mean = crop.reshape(-1, 3).mean(axis=0)
-                        if float(mean.mean()) < 245:
-                            shade = OxmlElement("w:shd")
-                            shade.set(qn("w:fill"), "".join(f"{int(v):02X}" for v in mean))
-                            cell._tc.get_or_add_tcPr().append(shade)
-                document.add_paragraph()
 
         # Keep a lossless visual reference page so QR/barcodes, logos, signatures,
         # fine rules and background shading remain available exactly as uploaded.
