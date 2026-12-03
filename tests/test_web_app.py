@@ -646,8 +646,14 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["X-Preserved-Graphic-Count"], "1")
         document = Document(io.BytesIO(response.content))
-        self.assertEqual(len(document.inline_shapes), 2)  # Graphic plus unchanged reference image.
-        self.assertGreater(document.inline_shapes[0].width, 0)
+        anchors = document.part._element.xpath(".//wp:anchor")
+        self.assertEqual(len(anchors), 1)
+        self.assertEqual(len(document.inline_shapes), 1)  # Unchanged reference image.
+        self.assertGreater(int(anchors[0].find("{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}extent").get("cx")), 0)
+        horizontal = anchors[0].find("{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}positionH")
+        vertical = anchors[0].find("{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}positionV")
+        self.assertIsNotNone(horizontal)
+        self.assertIsNotNone(vertical)
 
 
 
