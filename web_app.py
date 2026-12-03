@@ -186,6 +186,57 @@ def _detect_table_structures(image: Image.Image, ocr_lines: list[dict]) -> list[
                        "cells": cells, "detection": "ruled-grid-morphology"})
     return tables
 
+def _detect_rule_segments(image: Image.Image, tables: list[dict]) -> list[dict]:
+    """Detect long horizontal/vertical rules while excluding ruled-table geometry."""
+    gray = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2GRAY)
+    height, width = gray.shape
+    if width < 40 or height < 40:
+        return []
+    binary = cv2.adaptiveThreshold(
+        gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY_INV, 31, 12,
+    )
+    horizontal_kernel = cv2.getStructuringElement(
+        cv2.MORPH_RECT, (max(20, width // 24), 1)
+    )
+    vertical_kernel = cv2.getStructuringElement(
+        cv2.MORPH_RECT, (1, max(20, height // 24))
+    )
+    masks = (
+        ("horizontal", cv2.morphologyEx(binary, cv2.MORPH_OPEN, horizontal_kernel)),
+        ("vertical", cv2.morphologyEx(binary, cv2.MORPH_OPEN, vertical_kernel)),
+    )
+    rules = []
+    for orientation, mask in masks:
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            x, y, box_w, box_h = cv2.boundingRect(contour)
+            if orientation == "horizontal":
+                if box_w < width * 0.045 or box_h > max(8, box_w * 0.12):
+                    continue
+            else:
+                if box_h < height * 0.045 or box_w > max(8, box_h * 0.12):
+                    continue
+            if x < width * 0.008 or y < height * 0.008:
+                continue
+            if x + box_w > width * 0.992 or y + box_h > height * 0.992:
+                continue
+            if any(
+                x < tx + tw and x + box_w > tx and
+                y < ty + th and y + box_h > ty
+                for table in tables
+                for tx, ty, tw, th in [table["bbox"]]
+            ):
+                continue
+            rules.append({
+                "orientation": orientation,
+                "bbox": [x, y, box_w, box_h],
+                "thickness": max(1, min(12, box_h if orientation == "horizontal" else box_w)),
+            })
+    rules.sort(key=lambda rule: (rule["bbox"][1], rule["bbox"][0], rule["orientation"]))
+    return rules
+
+
 @app.post("/api/document/structure")
 async def analyze_document_structure(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0)):
     """Return OCR text blocks enriched with approximate layout and style metadata."""
