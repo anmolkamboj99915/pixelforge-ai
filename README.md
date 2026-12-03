@@ -132,7 +132,7 @@ The DOCX exporter makes a conservative pass for broad, nearly uniform pastel or 
 
 ### Independent logo and graphic objects
 
-Image-to-Word export now makes a conservative pass for larger non-text graphic regions. It suppresses OCR line boxes, tables, rules, QR/barcode crops and detected shaded regions before extracting candidate artwork. Accepted regions are inserted as separate inline Word pictures with source-coordinate indents and spacing, so they can be selected, resized and moved independently in Word. This is raster extraction, not vector/logo reconstruction. Small icons, graphics touching text, transparent artwork on white backgrounds and large photographic areas may be missed; the unchanged source reference page is retained.
+Image-to-Word export now makes a conservative pass for larger non-text graphic regions. It suppresses OCR line boxes, tables, rules, QR/barcode crops and detected shaded regions before extracting candidate artwork. Accepted regions are inserted as separate floating Word picture objects with page-relative source coordinates, so each can be selected, resized and moved independently in Word. QR and barcode crops use the same anchored placement. This is raster extraction, not vector/logo reconstruction. Small icons, graphics touching text, transparent artwork on white backgrounds and large photographic areas may be missed; the unchanged source reference page is retained.
 
 
 ### Source-versus-canvas comparison
