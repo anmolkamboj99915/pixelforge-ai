@@ -572,5 +572,35 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertIsNotNone(borders[1].find(qn("w:left")))
 
 
+    def test_detected_shaded_regions_export_as_editable_word_cells(self):
+        from unittest.mock import patch
+        from docx import Document
+        from docx.oxml.ns import qn
+
+        regions = [{"bbox": [25, 30, 120, 24], "fill": "DDEEFF",
+                    "confidence": "conservative-flat-region"}]
+        with (
+            patch("web_app.extract_ocr_results", return_value=[]),
+            patch("web_app._detect_table_structures", return_value=[]),
+            patch("web_app._detect_rule_segments", return_value=[]),
+            patch("web_app._detect_preserved_codes", return_value=[]),
+            patch("web_app._detect_shaded_regions", return_value=regions),
+        ):
+            response = self.client.post(
+                "/api/export/docx",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("shading.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Shaded-Region-Count"], "1")
+        document = Document(io.BytesIO(response.content))
+        shaded_cells = [
+            cell for table in document.tables for row in table.rows for cell in row.cells
+            if cell._tc.tcPr.find(qn("w:shd")) is not None
+        ]
+        self.assertEqual(len(shaded_cells), 1)
+        self.assertEqual(shaded_cells[0]._tc.tcPr.find(qn("w:shd")).get(qn("w:fill")), "DDEEFF")
+
+
 if __name__ == "__main__":
     unittest.main()
