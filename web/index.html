@@ -63,6 +63,13 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
 
 .direct-edit-hint{font-size:10px;color:#c6b8ff;margin-top:8px;line-height:1.6}.ocr-edit-box{position:fixed;z-index:40;display:flex;align-items:center;justify-content:flex-start;min-width:8px;min-height:14px;padding:0 1px;border:1px dashed #9d83ff;background:#9275ff16;color:transparent;cursor:text;white-space:pre;overflow:visible;outline:none;transform-origin:top left}.ocr-edit-box:hover,.ocr-edit-box:focus{border:1.5px solid #c0aaff;background:#11131c;color:#fff;box-shadow:0 0 0 2px #9275ff35}.ocr-edit-box[contenteditable=true]:focus{color:#fff;caret-color:#fff;white-space:pre-wrap;overflow:visible;min-height:1.4em;z-index:60;padding:3px 5px;border-radius:4px}.ocr-edit-box.edited{border-color:#65d6a2;background:#65d6a218}.ocr-edit-box .edit-label{position:absolute;left:0;top:-17px;background:#282343;color:#e9e2ff;padding:1px 4px;border-radius:3px;font:9px 'DM Sans',sans-serif;white-space:nowrap;pointer-events:none}.ocr-edit-box:focus .edit-label{display:none}
 #enhanceCompare{width:min(960px,94vw);max-height:92vh;background:#11141e;color:var(--text);border:1px solid #47405f;border-radius:16px;padding:18px;box-shadow:0 24px 80px #000b}#enhanceCompare::backdrop{background:#05060bdc;backdrop-filter:blur(5px)}.compare-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.compare-view{position:relative;overflow:hidden;background:#080a10;min-height:220px;display:grid;place-items:center;border-radius:10px}.compare-view img{display:block;max-width:100%;max-height:62vh;object-fit:contain}.compare-after{position:absolute;inset:0;overflow:hidden;clip-path:inset(0 0 0 50%);display:grid;place-items:center}.compare-after img{max-width:100%;max-height:62vh}.compare-range{width:100%;margin:14px 0}.compare-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.compare-caption{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:7px}
+#reconstructionCompare{width:min(1180px,96vw);max-height:94vh;background:#11141e;color:var(--text);border:1px solid #47405f;border-radius:16px;padding:18px;box-shadow:0 24px 80px #000b}
+#reconstructionCompare::backdrop{background:#05060bdc;backdrop-filter:blur(5px)}
+.reconstruction-compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.reconstruction-compare-pane{min-width:0;border:1px solid var(--line);border-radius:10px;background:#090b12;padding:10px}
+.reconstruction-compare-pane h4{margin:0 0 8px;font:700 11px Manrope,sans-serif;color:var(--muted)}
+.reconstruction-compare-pane img{display:block;width:100%;height:min(68vh,760px);object-fit:contain;background:#fff;border-radius:6px}
+@media(max-width:760px){.reconstruction-compare-grid{grid-template-columns:1fr}.reconstruction-compare-pane img{height:48vh}}
 </style>
 </head>
 <body>
@@ -143,6 +150,8 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
         <h3 class="section-title">Export <small>06</small></h3>
         <button id="savePng" class="action-btn">↓ Download PNG</button><button id="saveJpg" class="action-btn">↓ Download JPEG</button><button id="savePdf" class="action-btn">↓ Export full PDF</button>
         <button id="saveDocx" class="action-btn primary">↓ Image → Editable Word (DOCX)</button>
+        <button id="compareReconstruction" class="action-btn">◫ Compare source / current canvas</button>
+        <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:10px">Compare the unchanged source page against the current editable canvas, side by side. This is a canvas comparison, not a Word-page renderer.</p>
         <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:10px">OCR text and detected tables become editable Word objects. The original image is included unchanged as a reference page for QR/barcodes, logos and fine graphics.</p>
         
         <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:10px">PDF export rasterizes pages. Exported text is not selectable.</p>
@@ -173,6 +182,15 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
   <div style="display:flex;justify-content:flex-end;gap:8px"><button id="docxReviewCancel" type="button">Cancel</button><button id="docxReviewExport" class="action-btn primary" type="button">Export corrected DOCX</button></div>
 </dialog>
 <dialog id="enhanceCompare"><div class="compare-head"><strong>Original vs restored</strong><button id="enhanceClose">Close</button></div><div class="compare-view"><img id="compareOriginal" alt="Original image"><div class="compare-after" id="compareAfter"><img id="compareEnhanced" alt="Enhanced image"></div></div><div class="compare-caption"><span>Original</span><span>Restored preview</span></div><input class="compare-range" id="compareSlider" type="range" min="0" max="100" value="50" aria-label="Compare original and restored"><div class="compare-actions"><button id="enhanceDiscard">Discard preview</button><button id="enhanceApply" class="active">Apply restoration</button></div></dialog>
+<dialog id="reconstructionCompare">
+  <div class="compare-head"><strong>Source vs current reconstruction</strong><button id="reconstructionCompareClose" type="button">Close</button></div>
+  <p class="hint">Left: the source image or selected PDF page. Right: the current editable canvas after your changes. This view checks your canvas edits; it does not render the exported Word document's pagination.</p>
+  <div class="reconstruction-compare-grid">
+    <section class="reconstruction-compare-pane"><h4>Source page · unchanged</h4><img id="reconstructionSourceImage" alt="Original source page"></section>
+    <section class="reconstruction-compare-pane"><h4>Current canvas · editable result</h4><img id="reconstructionCurrentImage" alt="Current edited canvas"></section>
+  </div>
+  <div class="compare-caption"><span id="reconstructionSourceSize"></span><span id="reconstructionCurrentSize"></span></div>
+</dialog>
 <script>
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let sourceFile=null,docType='image',pageCount=1,pageIndex=0,tool='select',drawing=false,start=null,history=[],redoStack=[],ocrResults=[],selectedOCR=null,pdfSnapshots={},areaSelection=null,selectionDrag=null,lassoPoints=null,lassoBounds=null,directEditEnabled=false,editOverlays=[],pendingEditPromises=[];
@@ -350,6 +368,37 @@ window.addEventListener('resize',()=>{renderAreaSelection();renderLasso();if(dir
 function download(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('savePng').onclick=async()=>{await flushPendingTextEdits();canvas.width&&canvas.toBlob(b=>download(b,'pixelforge-edited.png'))};$('saveJpg').onclick=async()=>{await flushPendingTextEdits();canvas.width&&canvas.toBlob(b=>download(b,'pixelforge-edited.jpg'),'image/jpeg',.92)};
 let docxReviewLines=[];
+let reconstructionSourceUrl=null;
+$('reconstructionCompareClose').onclick=()=>$('reconstructionCompare').close();
+$('reconstructionCompare').addEventListener('close',()=>{
+ if(reconstructionSourceUrl){URL.revokeObjectURL(reconstructionSourceUrl);reconstructionSourceUrl=null}
+ $('reconstructionSourceImage').removeAttribute('src');
+ $('reconstructionCurrentImage').removeAttribute('src');
+});
+$('compareReconstruction').onclick=async()=>{
+ const source=sourceFile;
+ if(!source||!canvas.width||!canvas.height)return toast('Open a document first');
+ const button=$('compareReconstruction');
+ button.disabled=true;button.textContent='Preparing comparison…';
+ try{
+  await flushPendingTextEdits();
+  const form=new FormData();form.append('file',source,source.name);
+  let endpoint='/api/open';
+  if(docType==='pdf'){endpoint='/api/pdf/page';form.append('page_index',String(pageIndex))}
+  const response=await api(endpoint,form);
+  const sourceBlob=await response.blob();
+  const currentData=canvas.toDataURL('image/png');
+  if(reconstructionSourceUrl)URL.revokeObjectURL(reconstructionSourceUrl);
+  reconstructionSourceUrl=URL.createObjectURL(sourceBlob);
+  const left=$('reconstructionSourceImage'),right=$('reconstructionCurrentImage');
+  left.src=reconstructionSourceUrl;right.src=currentData;
+  await Promise.all([left.decode(),right.decode()]);
+  $('reconstructionSourceSize').textContent='Source: '+left.naturalWidth+' × '+left.naturalHeight+' px';
+  $('reconstructionCurrentSize').textContent='Canvas: '+right.naturalWidth+' × '+right.naturalHeight+' px';
+  $('reconstructionCompare').showModal();
+ }catch(error){toast('Comparison could not be prepared: '+error.message)}
+ finally{button.disabled=false;button.textContent='◫ Compare source / current canvas'}
+};
 $('docxReviewClose').onclick=()=>$('docxReview').close();
 $('docxReviewCancel').onclick=()=>$('docxReview').close();
 $('saveDocx').onclick=async()=>{
