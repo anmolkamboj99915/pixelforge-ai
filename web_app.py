@@ -8,6 +8,11 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
+from docx import Document
+from docx.shared import Inches, Pt, RGBColor
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from pixelforge.ocr_tools import extract_ocr_results, estimate_text_style
 from project_memory import initialize_memory, create_project, list_projects, get_project, append_event, save_project_state
 
@@ -265,6 +270,138 @@ async def analyze_document_structure(file: UploadFile = File(...), lang: str = F
             os.unlink(path)
         except OSError:
             pass
+
+
+
+@app.post("/api/export/docx")
+async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20)):
+    """Build a DOCX with native editable OCR text/tables and an exact source-image reference page."""
+    if lang not in {"eng", "hin", "eng+hin"}:
+        raise HTTPException(400, "Supported OCR languages are eng, hin and eng+hin.")
+    if not 0 <= min_confidence <= 100:
+        raise HTTPException(400, "Confidence must be between 0 and 100.")
+    data = await read_upload(file)
+    image = image_from_bytes(data)
+    fd, image_path = tempfile.mkstemp(suffix=".png")
+    try:
+        with os.fdopen(fd, "wb") as target:
+            image.save(target, format="PNG")
+        try:
+            results = extract_ocr_results(image_path, min_confidence=min_confidence, lang=lang)
+        except Exception as exc:
+            raise HTTPException(503, f"OCR is unavailable or failed: {exc}") from exc
+
+        lines = [dict(item) for item in results if item.get("type") == "line" and item.get("text", "").strip()]
+        try:
+            for item in lines:
+                item["style"] = estimate_text_style(image_path, item["bbox"])
+        except Exception:
+            pass
+        tables = _detect_table_structures(image, lines)
+
+        document = Document()
+        section = document.sections[0]
+        # Use the source aspect ratio, capped to a practical Word page size.
+        page_width = 8.27
+        page_height = max(5.0, min(11.69, page_width * image.height / max(1, image.width)))
+        if image.height < image.width:
+            page_width, page_height = 11.69, max(5.0, min(8.27, 11.69 * image.height / image.width))
+        section.page_width = Inches(page_width)
+        section.page_height = Inches(page_height)
+        section.top_margin = Inches(0.45)
+        section.bottom_margin = Inches(0.45)
+        section.left_margin = Inches(0.45)
+        section.right_margin = Inches(0.45)
+        usable_width_pt = (page_width - 0.9) * 72
+        scale = usable_width_pt / image.width
+
+        title = document.add_paragraph()
+        title.paragraph_format.space_after = Pt(4)
+        run = title.add_run("Editable reconstruction")
+        run.bold = True
+        run.font.size = Pt(8)
+        run.font.color.rgb = RGBColor(110, 110, 110)
+
+        table_boxes = [table["bbox"] for table in tables]
+        for item in sorted(lines, key=lambda value: (value["bbox"][1], value["bbox"][0])):
+            x, y, box_width, box_height = item["bbox"]
+            center_x, center_y = x + box_width / 2, y + box_height / 2
+            if any(tx <= center_x < tx + tw and ty <= center_y < ty + th
+                   for tx, ty, tw, th in table_boxes):
+                continue
+            paragraph = document.add_paragraph()
+            paragraph.paragraph_format.left_indent = Pt(max(0, x * scale))
+            paragraph.paragraph_format.space_before = Pt(max(0, y * scale * 0.45))
+            paragraph.paragraph_format.space_after = Pt(max(0.5, box_height * scale * 0.12))
+            paragraph.paragraph_format.keep_together = True
+            style = item.get("style") or {}
+            font_size = max(5, min(48, float(style.get("font_size", max(8, box_height * 0.72))) * scale))
+            run = paragraph.add_run(item.get("text", ""))
+            run.font.size = Pt(font_size)
+            color = str(style.get("text_color", "#202020"))
+            if len(color) == 7 and color.startswith("#"):
+                try:
+                    run.font.color.rgb = RGBColor.from_string(color[1:].upper())
+                except ValueError:
+                    pass
+            role = item.get("layout", {}).get("role")
+            if role in {"title", "heading"}:
+                run.bold = True
+            if str(style.get("font_style", "")).lower() == "italic":
+                run.italic = True
+            alignment = str(style.get("alignment", "left")).lower()
+            paragraph.alignment = {"center": WD_ALIGN_PARAGRAPH.CENTER,
+                                   "right": WD_ALIGN_PARAGRAPH.RIGHT,
+                                   "justify": WD_ALIGN_PARAGRAPH.JUSTIFY}.get(alignment, WD_ALIGN_PARAGRAPH.LEFT)
+
+        if tables:
+            document.add_page_break()
+            heading = document.add_paragraph()
+            heading.add_run("Detected editable tables").bold = True
+            for detected in tables:
+                word_table = document.add_table(rows=detected["rows"], cols=detected["columns"])
+                word_table.style = "Table Grid"
+                for cell_data in detected["cells"]:
+                    cell = word_table.cell(cell_data["row"], cell_data["column"])
+                    cell.text = cell_data.get("text", "")
+                    # Preserve approximate cell background shade where measurable.
+                    bx, by, bw, bh = cell_data["bbox"]
+                    crop = np.asarray(image.convert("RGB"))[by:by + bh, bx:bx + bw]
+                    if crop.size:
+                        mean = crop.reshape(-1, 3).mean(axis=0)
+                        if float(mean.mean()) < 245:
+                            shade = OxmlElement("w:shd")
+                            shade.set(qn("w:fill"), "".join(f"{int(v):02X}" for v in mean))
+                            cell._tc.get_or_add_tcPr().append(shade)
+                document.add_paragraph()
+
+        # Keep a lossless visual reference page so QR/barcodes, logos, signatures,
+        # fine rules and background shading remain available exactly as uploaded.
+        document.add_page_break()
+        reference_heading = document.add_paragraph()
+        reference_heading.add_run("Original image reference — unchanged").bold = True
+        reference = io.BytesIO()
+        image.save(reference, format="PNG")
+        reference.seek(0)
+        max_width = min(7.3, page_width - 0.9)
+        max_height = page_height - 1.3
+        ratio = min(max_width / image.width, max_height / image.height)
+        document.add_picture(reference, width=Inches(image.width * ratio), height=Inches(image.height * ratio))
+
+        output = io.BytesIO()
+        document.save(output)
+        output.seek(0)
+        safe_name = Path(file.filename or "document").stem or "document"
+        headers = {"Content-Disposition": f'attachment; filename="{safe_name}_editable.docx"',
+                   "X-OCR-Line-Count": str(len(lines)), "X-Detected-Table-Count": str(len(tables)),
+                   "X-Docx-Mode": "editable-text-with-original-reference"}
+        return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
+    finally:
+        try:
+            os.unlink(image_path)
+        except OSError:
+            pass
+
 
 @app.post("/api/inpaint")
 async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form(...), width:int=Form(...), height:int=Form(...), padding:int=Form(3), radius:float=Form(3.0)):
