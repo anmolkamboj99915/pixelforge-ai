@@ -240,7 +240,7 @@ def _detect_rule_segments(image: Image.Image, tables: list[dict]) -> list[dict]:
 
 def _detect_shaded_regions(image: Image.Image, tables: list[dict], rules: list[dict], codes: list[dict]) -> list[dict]:
     """Detect broad, nearly uniform non-white rectangular fills conservatively."""
-    rgb = np.asarray(image.convert("RGB))
+    rgb = np.asarray(image.convert("RGB"))
     height, width = rgb.shape[:2]
     if width < 80 or height < 80:
         return []
@@ -545,6 +545,11 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
             if object_type == "shaded_region":
                 geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
                 vertical_gap = max(0, y - previous_line_bottom)
+                spacer = document.add_paragraph()
+                spacer.paragraph_format.space_before = Pt(vertical_gap * scale)
+                spacer.paragraph_format.space_after = Pt(0)
+                spacer.paragraph_format.line_spacing = Pt(1)
+                spacer.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
                 shaded_table = document.add_table(rows=1, cols=1)
                 shaded_table.autofit = False
                 shaded_table.columns[0].width = Pt(geometry["width_points"])
@@ -570,11 +575,6 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                 row = shaded_table.rows[0]
                 row.height = Pt(max(1, geometry["height_points"]))
                 row.height_rule = WD_ROW_HEIGHT_RULE.EXACTLY
-                spacer = document.add_paragraph()
-                spacer.paragraph_format.space_before = Pt(vertical_gap * scale)
-                spacer.paragraph_format.space_after = Pt(0)
-                spacer.paragraph_format.line_spacing = Pt(1)
-                spacer.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
                 previous_line_bottom = y + box_height
                 continue
             if object_type == "rule":
