@@ -9,6 +9,9 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pixelforge.ocr_tools import extract_ocr_results, estimate_text_style
+from project_memory import initialize_memory, create_project, list_projects, get_project, append_event, save_project_state
+
+initialize_memory()
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
@@ -539,6 +542,70 @@ async def export_pdf(file:UploadFile=File(...), edited_pages:str=Form(...)):
     except HTTPException: raise
     except Exception as exc: raise HTTPException(400,f"PDF export failed: {exc}") from exc
 
+
+
+@app.get("/api/projects")
+async def api_list_projects():
+    return {"projects": list_projects()}
+
+
+@app.post("/api/projects")
+async def api_create_project(request: Request):
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(400, "Request body must be valid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Request body must be a JSON object.")
+    return create_project(str(payload.get("title", "Untitled editing session")))
+
+
+@app.get("/api/projects/{project_id}")
+async def api_get_project(project_id: str):
+    project = get_project(project_id)
+    if project is None:
+        raise HTTPException(404, "Project memory was not found.")
+    return project
+
+
+@app.post("/api/projects/{project_id}/events")
+async def api_append_project_event(project_id: str, request: Request):
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(400, "Request body must be valid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Request body must be a JSON object.")
+    event_type = str(payload.get("event_type", "")).strip()
+    if event_type not in {"chat_message", "edit_proposed", "edit_applied", "edit_cancelled", "document_opened", "note"}:
+        raise HTTPException(400, "Unsupported project history event type.")
+    event_payload = payload.get("payload", {})
+    if not isinstance(event_payload, dict):
+        raise HTTPException(400, "Event payload must be an object.")
+    try:
+        event = append_event(project_id, event_type, content=str(payload.get("content", "")), role=payload.get("role"), payload=event_payload)
+    except ValueError as exc:
+        raise HTTPException(413, str(exc)) from exc
+    if event is None:
+        raise HTTPException(404, "Project memory was not found.")
+    return {"event": event, "saved": True}
+
+
+@app.put("/api/projects/{project_id}/state")
+async def api_save_project_state(project_id: str, request: Request):
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(400, "Request body must be valid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(400, "Project state must be a JSON object.")
+    try:
+        saved = save_project_state(project_id, payload)
+    except ValueError as exc:
+        raise HTTPException(413, str(exc)) from exc
+    if not saved:
+        raise HTTPException(404, "Project memory was not found.")
+    return {"saved": True}
 
 
 AI_EDIT_ACTIONS = {
