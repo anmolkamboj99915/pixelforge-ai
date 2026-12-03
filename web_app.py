@@ -458,6 +458,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         except Exception:
             pass
         tables = _detect_table_structures(image, lines)
+        rule_segments = _detect_rule_segments(image, tables)
         preserved_codes = _detect_preserved_codes(image)
 
         document = Document()
@@ -487,9 +488,33 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         ] + [
             (table["bbox"][1], table["bbox"][0], "table", table)
             for table in tables
+        ] + [
+            (rule["bbox"][1], rule["bbox"][0], "rule", rule)
+            for rule in rule_segments
         ]
         for _, _, object_type, item in sorted(page_objects, key=lambda value: (value[0], value[1])):
             x, y, box_width, box_height = item["bbox"]
+            if object_type == "rule":
+                geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
+                paragraph = document.add_paragraph()
+                paragraph.paragraph_format.left_indent = Pt(geometry["left_points"])
+                paragraph.paragraph_format.right_indent = Pt(geometry["right_points"])
+                vertical_gap = max(0, y - previous_line_bottom)
+                paragraph.paragraph_format.space_before = Pt(vertical_gap * scale)
+                paragraph.paragraph_format.space_after = Pt(0)
+                paragraph.paragraph_format.line_spacing = Pt(max(1, geometry["height_points"]))
+                paragraph.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
+                borders = OxmlElement("w:pBdr")
+                edge = "top" if item["orientation"] == "horizontal" else "left"
+                border = OxmlElement(f"w:{edge}")
+                border.set(qn("w:val"), "single")
+                border.set(qn("w:sz"), str(max(2, int(item["thickness"] * scale * 8))))
+                border.set(qn("w:space"), "0")
+                border.set(qn("w:color"), "555555")
+                borders.append(border)
+                paragraph._p.get_or_add_pPr().append(borders)
+                previous_line_bottom = y + box_height
+                continue
             if object_type == "table":
                 geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
                 vertical_gap = max(0, y - previous_line_bottom)
