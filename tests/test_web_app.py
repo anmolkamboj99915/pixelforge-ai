@@ -337,6 +337,35 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertGreaterEqual(len(document.inline_shapes), 1)
         self.assertEqual(response.headers["x-docx-mode"], "editable-text-with-original-reference")
 
+
+    def test_editable_docx_preserves_detected_qr_and_excludes_code_ocr_text(self):
+        from unittest.mock import patch
+        fake_results = [
+            {"type": "line", "text": "Header text", "confidence": 92,
+             "bbox": [10, 8, 70, 14], "font_height": 14},
+            {"type": "line", "text": "QR FALSE OCR", "confidence": 80,
+             "bbox": [52, 52, 45, 12], "font_height": 12},
+        ]
+        code_crop = Image.new("RGB", (48, 48), "black")
+        detected = [{"kind": "QR", "bbox": [48, 48, 56, 56], "image": code_crop}]
+        with patch("web_app.extract_ocr_results", return_value=fake_results), \
+             patch("web_app.estimate_text_style", return_value={"text_color": "#202020", "background_color": "#ffffff", "font_size": 12, "alignment": "left"}), \
+             patch("web_app._detect_preserved_codes", return_value=detected):
+            response = self.client.post(
+                "/api/export/docx",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("qr-page.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-preserved-code-count"], "1")
+        self.assertEqual(response.headers["x-preserved-code-types"], "QR")
+        from docx import Document
+        document = Document(io.BytesIO(response.content))
+        editable_text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+        self.assertIn("Header text", editable_text)
+        self.assertNotIn("QR FALSE OCR", editable_text)
+        self.assertGreaterEqual(len(document.inline_shapes), 2)
+
     def test_editable_docx_export_rejects_unsupported_language(self):
         response = self.client.post(
             "/api/export/docx",
