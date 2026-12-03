@@ -142,6 +142,9 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
       <section>
         <h3 class="section-title">Export <small>06</small></h3>
         <button id="savePng" class="action-btn">↓ Download PNG</button><button id="saveJpg" class="action-btn">↓ Download JPEG</button><button id="savePdf" class="action-btn">↓ Export full PDF</button>
+        <button id="saveDocx" class="action-btn primary">↓ Image → Editable Word (DOCX)</button>
+        <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:10px">OCR text and detected tables become editable Word objects. The original image is included unchanged as a reference page for QR/barcodes, logos and fine graphics.</p>
+        
         <p class="hint" style="margin:8px 0 0;color:var(--muted);font-size:10px">PDF export rasterizes pages. Exported text is not selectable.</p>
       </section>
     </aside>
@@ -340,6 +343,18 @@ window.addEventListener('resize',()=>{renderAreaSelection();renderLasso();if(dir
 
 function download(blob,name){const a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('savePng').onclick=async()=>{await flushPendingTextEdits();canvas.width&&canvas.toBlob(b=>download(b,'pixelforge-edited.png'))};$('saveJpg').onclick=async()=>{await flushPendingTextEdits();canvas.width&&canvas.toBlob(b=>download(b,'pixelforge-edited.jpg'),'image/jpeg',.92)};
+$('saveDocx').onclick=async()=>{
+ const source=$('file').files[0];
+ if(!source)return toast('Open an image or PDF page first');
+ const button=$('saveDocx');button.disabled=true;button.textContent='Building editable Word…';
+ try{
+  const form=new FormData();form.append('file',source,source.name);form.append('lang',$('ocrLang').value);form.append('min_confidence','20');
+  const response=await fetch('/api/export/docx',{method:'POST',body:form});
+  if(!response.ok){let message='DOCX export failed';try{message=(await response.json()).detail||message}catch{}throw new Error(message)}
+  const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=(source.name.replace(/\\.[^.]+$/,'')||'document')+'_editable.docx';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+  toast('Editable Word exported · '+(response.headers.get('x-ocr-line-count')||'0')+' OCR lines');
+ }catch(error){toast(error.message)}finally{button.disabled=false;button.textContent='↓ Image → Editable Word (DOCX)'}
+};
 $('savePdf').onclick=async()=>{if(!sourceFile)return toast('Open a document first');try{await flushPendingTextEdits();const pages=Object.assign({},pdfSnapshots);if(docType==='pdf')pages[String(pageIndex)]=canvas.toDataURL('image/png');else pages['0']=canvas.toDataURL('image/png');const f=new FormData();f.append('file',sourceFile);f.append('edited_pages',JSON.stringify(pages));const r=await api('/api/export/pdf',f);download(await r.blob(),'pixelforge-edited.pdf');toast('PDF exported')}catch(e){toast(e.message)}};
 
 let enhancementPreviewBlob=null,enhancementPreviewUrl=null,enhancementOriginalUrl=null;
