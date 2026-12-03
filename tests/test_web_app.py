@@ -501,5 +501,44 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(paragraph.paragraph_format.line_spacing_rule, WD_LINE_SPACING.EXACTLY)
 
 
+    def test_editable_tables_are_inserted_in_page_flow_at_detected_position(self):
+        from unittest.mock import patch
+        from docx import Document
+
+        detected_table = {
+            "id": 0,
+            "bbox": [30, 35, 100, 50],
+            "rows": 2,
+            "columns": 2,
+            "cells": [
+                {"row": 0, "column": 0, "bbox": [30, 35, 50, 25], "text": "Item"},
+                {"row": 0, "column": 1, "bbox": [80, 35, 50, 25], "text": "Qty"},
+                {"row": 1, "column": 0, "bbox": [30, 60, 50, 25], "text": "Cable"},
+                {"row": 1, "column": 1, "bbox": [80, 60, 50, 25], "text": "12"},
+            ],
+            "detection": "test",
+        }
+        with (
+            patch("web_app.extract_ocr_results", return_value=[]),
+            patch("web_app._detect_table_structures", return_value=[detected_table]),
+            patch("web_app._detect_preserved_codes", return_value=[]),
+        ):
+            response = self.client.post(
+                "/api/export/docx",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("table.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Detected-Table-Count"], "1")
+        document = Document(io.BytesIO(response.content))
+        self.assertEqual(len(document.tables), 1)
+        word_table = document.tables[0]
+        self.assertEqual(word_table.cell(0, 0).text, "Item")
+        self.assertEqual(word_table.cell(1, 1).text, "12")
+        table_properties = word_table._tbl.tblPr
+        self.assertIsNotNone(table_properties.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tblInd"))
+        self.assertNotIn("Detected editable tables", [paragraph.text for paragraph in document.paragraphs])
+
+
 if __name__ == "__main__":
     unittest.main()
