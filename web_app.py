@@ -273,6 +273,66 @@ async def analyze_document_structure(file: UploadFile = File(...), lang: str = F
 
 
 
+
+def _detect_preserved_codes(image: Image.Image) -> list[dict]:
+    """Locate QR/barcode regions and return padded lossless crops in reading order."""
+    rgb = np.asarray(image.convert("RGB"))
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    height, width = rgb.shape[:2]
+    detected = []
+
+    def add_region(points, kind):
+        if points is None:
+            return
+        coordinates = np.asarray(points, dtype=np.float32).reshape(-1, 2)
+        if len(coordinates) < 4 or not np.isfinite(coordinates).all():
+            return
+        x0 = max(0, int(np.floor(coordinates[:, 0].min())))
+        y0 = max(0, int(np.floor(coordinates[:, 1].min())))
+        x1 = min(width, int(np.ceil(coordinates[:, 0].max())) + 1)
+        y1 = min(height, int(np.ceil(coordinates[:, 1].max())) + 1)
+        if x1 - x0 < 12 or y1 - y0 < 12:
+            return
+        pad = max(3, int(round(min(x1 - x0, y1 - y0) * 0.06)))
+        left, top = max(0, x0 - pad), max(0, y0 - pad)
+        right, bottom = min(width, x1 + pad), min(height, y1 + pad)
+        if any(left < item["bbox"][0] + item["bbox"][2] and
+               right > item["bbox"][0] and top < item["bbox"][1] + item["bbox"][3] and
+               bottom > item["bbox"][1] for item in detected):
+            return
+        crop = Image.fromarray(rgb[top:bottom, left:right].copy())
+        detected.append({"kind": kind, "bbox": [left, top, right - left, bottom - top], "image": crop})
+
+    try:
+        qr = cv2.QRCodeDetector()
+        multi = getattr(qr, "detectMulti", None)
+        if callable(multi):
+            found, points = multi(bgr)
+            if found and points is not None:
+                for polygon in np.asarray(points):
+                    add_region(polygon, "QR")
+        else:
+            found, points = qr.detect(bgr)
+            if found and points is not None:
+                add_region(points, "QR")
+    except Exception:
+        pass
+
+    barcode_factory = getattr(cv2, "barcode_BarcodeDetector", None)
+    if callable(barcode_factory):
+        try:
+            barcode = barcode_factory()
+            result = barcode.detectAndDecodeWithType(bgr)
+            if result and result[0] and result[-1] is not None:
+                for polygon in np.asarray(result[-1]):
+                    add_region(polygon, "barcode")
+        except Exception:
+            pass
+
+    detected.sort(key=lambda item: (item["bbox"][1], item["bbox"][0]))
+    return detected
+
+
 @app.post("/api/export/docx")
 async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0)):
     """Build a DOCX with native editable OCR text/tables and an exact source-image reference page."""
@@ -313,6 +373,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         except Exception:
             pass
         tables = _detect_table_structures(image, lines)
+        preserved_codes = _detect_preserved_codes(image)
 
         document = Document()
         section = document.sections[0]
@@ -338,12 +399,35 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         run.font.color.rgb = RGBColor(110, 110, 110)
 
         table_boxes = [table["bbox"] for table in tables]
+        code_boxes = [code["bbox"] for code in preserved_codes]
         previous_line_bottom = 0
-        for item in sorted(lines, key=lambda value: (value["bbox"][1], value["bbox"][0])):
+        page_objects = [
+            (item["bbox"][1], item["bbox"][0], "text", item)
+            for item in lines
+        ] + [
+            (code["bbox"][1], code["bbox"][0], "code", code)
+            for code in preserved_codes
+        ]
+        for _, _, object_type, item in sorted(page_objects, key=lambda value: (value[0], value[1])):
             x, y, box_width, box_height = item["bbox"]
             center_x, center_y = x + box_width / 2, y + box_height / 2
-            if any(tx <= center_x < tx + tw and ty <= center_y < ty + th
-                   for tx, ty, tw, th in table_boxes):
+            if object_type == "text" and (
+                any(tx <= center_x < tx + tw and ty <= center_y < ty + th for tx, ty, tw, th in table_boxes)
+                or any(cx <= center_x < cx + cw and cy <= center_y < cy + ch for cx, cy, cw, ch in code_boxes)
+            ):
+                continue
+            if object_type == "code":
+                paragraph = document.add_paragraph()
+                paragraph.paragraph_format.left_indent = Pt(max(0, x * scale))
+                vertical_gap = max(0, y - previous_line_bottom)
+                paragraph.paragraph_format.space_before = Pt(vertical_gap * scale)
+                paragraph.paragraph_format.space_after = Pt(1)
+                previous_line_bottom = y + box_height
+                crop_stream = io.BytesIO()
+                item["image"].save(crop_stream, format="PNG")
+                crop_stream.seek(0)
+                picture_width = max(0.12, min(box_width * scale / 72, page_width - 0.9))
+                paragraph.add_run().add_picture(crop_stream, width=Inches(picture_width))
                 continue
             paragraph = document.add_paragraph()
             paragraph.paragraph_format.left_indent = Pt(max(0, x * scale))
@@ -412,7 +496,9 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         safe_name = Path(file.filename or "document").stem or "document"
         headers = {"Content-Disposition": f'attachment; filename="{safe_name}_editable.docx"',
                    "X-OCR-Line-Count": str(len(lines)), "X-Detected-Table-Count": str(len(tables)),
-                   "X-Docx-Mode": "editable-text-with-original-reference"}
+                   "X-Preserved-Code-Count": str(len(preserved_codes)),
+                   "X-Preserved-Code-Types": ",".join(code["kind"] for code in preserved_codes),
+                   "X-Docx-Mode": "editable-text-with-original-reference-and-preserved-codes"}
         return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
     finally:
         try:
