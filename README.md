@@ -57,6 +57,38 @@ Install Tesseract OCR separately and ensure `tesseract.exe` is on PATH. If insta
 - AI inpainting/background reconstruction, automatic font matching, and direct PDF text-object editing are future milestones.
 - Original source files are not overwritten. Keep a backup of important documents.
 
+## Run the web editor locally in VS Code (Windows)
+
+The browser editor runs locally on your PC; Render is not required.
+
+1. Clone or pull the latest `main` branch in VS Code.
+2. Open the repository folder in VS Code.
+3. Double-click `start_local.bat`, or run it from the VS Code PowerShell terminal:
+   ```powershell
+   .\start_local.bat
+   ```
+4. On first launch, the script creates `.venv`, installs `web_requirements.txt`, and creates `.env` from `.env.example` if needed.
+5. Open `http://127.0.0.1:8000` in your browser. Keep the terminal running; press Ctrl+C to stop the server.
+
+To start manually after setup:
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn web_app:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### Local AI provider (optional)
+
+Open the local `.env` file and set:
+```dotenv
+AI_API_KEY=your_private_provider_key
+AI_MODEL=gpt-4o-mini
+AI_BASE_URL=https://api.openai.com/v1
+```
+Restart the local server after changing these values. The key stays in the ignored local `.env` file and is not sent to browser JavaScript. Do not commit `.env` or paste the key into chat. Without a provider key, local deterministic editing commands remain available.
+
+### OCR on Windows
+
+Image/PDF editing works without Tesseract. OCR requires the Tesseract OCR application installed separately and available on Windows PATH. Restart the terminal after installing it. The dashboard health indicator reports OCR availability.
+
 ## Live web edition
 
 Open the browser-based editor: https://pixelforge-studio-web.onrender.com/
