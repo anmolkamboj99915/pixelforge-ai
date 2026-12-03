@@ -540,5 +540,37 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertNotIn("Detected editable tables", [paragraph.text for paragraph in document.paragraphs])
 
 
+    def test_detected_horizontal_and_vertical_rules_export_as_editable_word_borders(self):
+        from unittest.mock import patch
+        from docx import Document
+        from docx.oxml.ns import qn
+
+        rules = [
+            {"orientation": "horizontal", "bbox": [10, 20, 100, 2], "thickness": 2},
+            {"orientation": "vertical", "bbox": [50, 30, 2, 60], "thickness": 2},
+        ]
+        with (
+            patch("web_app.extract_ocr_results", return_value=[]),
+            patch("web_app._detect_table_structures", return_value=[]),
+            patch("web_app._detect_rule_segments", return_value=rules),
+            patch("web_app._detect_preserved_codes", return_value=[]),
+        ):
+            response = self.client.post(
+                "/api/export/docx",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("rules.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        document = Document(io.BytesIO(response.content))
+        borders = [
+            paragraph._p.pPr.find(qn("w:pBdr"))
+            for paragraph in document.paragraphs
+            if paragraph._p.pPr is not None and paragraph._p.pPr.find(qn("w:pBdr")) is not None
+        ]
+        self.assertEqual(len(borders), 2)
+        self.assertIsNotNone(borders[0].find(qn("w:top")))
+        self.assertIsNotNone(borders[1].find(qn("w:left")))
+
+
 if __name__ == "__main__":
     unittest.main()
