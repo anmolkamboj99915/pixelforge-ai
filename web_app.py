@@ -572,7 +572,7 @@ async def api_create_project(request: Request):
 
 
 @app.get("/api/projects/{project_id}")
-async def api_get_project(project_id: str):
+async def api_get_project(project_id: str, request: Request):
     ensure_local_project_memory(request)
     project = get_project(project_id)
     if project is None:
