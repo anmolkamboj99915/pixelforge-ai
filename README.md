@@ -75,6 +75,12 @@ To start manually after setup:
 .\.venv\Scripts\python.exe -m uvicorn web_app:app --host 127.0.0.1 --port 8000 --reload
 ```
 
+### Persistent project memory and edit history
+
+The local web editor stores project sessions in a SQLite database at `data/project_memory.sqlite3` (override the directory with `PIXELFORGE_DATA_DIR`). Each session stores the conversation, proposed/applied/cancelled AI edit events, timestamps and the latest editable layer state. The AI panel includes a saved-session selector and creates a new session with **+ New**. Sessions remain available after closing and restarting the local server.
+
+When reopening a prior session, reopen the same source document (same filename, page and canvas dimensions) to restore its saved editable layers. For a complete portable document backup, continue to save the `.pfx` project: the history database stores conversation and layer metadata, not the original source image/PDF bytes. Keep the local `data/` directory backed up; it is excluded from Git.
+
 ### Local AI provider (optional)
 
 Open the local `.env` file and set:
