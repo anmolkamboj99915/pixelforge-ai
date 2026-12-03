@@ -554,8 +554,8 @@ def ensure_local_project_memory(request: Request) -> None:
 
 
 @app.get("/api/projects")
-async def api_list_projects():
-    ensure_local_project_memory(Request(scope={"type": "http", "method": "GET", "path": "/api/projects", "headers": [], "client": ("127.0.0.1", 0)}))
+async def api_list_projects(request: Request):
+    ensure_local_project_memory(request)
     return {"projects": list_projects()}
 
 
