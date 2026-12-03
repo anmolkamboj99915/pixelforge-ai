@@ -185,14 +185,29 @@ def _detect_table_structures(image: Image.Image, ocr_lines: list[dict]) -> list[
     return tables
 
 @app.post("/api/document/structure")
-async def analyze_document_structure(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20)):
+async def analyze_document_structure(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0)):
     """Return OCR text blocks enriched with approximate layout and style metadata."""
     if lang not in {"eng", "hin", "eng+hin"}:
         raise HTTPException(400, "Supported OCR languages are eng, hin and eng+hin.")
     if not 0 <= min_confidence <= 100:
         raise HTTPException(400, "Confidence must be between 0 and 100.")
     data = await read_upload(file)
-    image = image_from_bytes(data)
+    if data[:5] == b"%PDF-":
+        try:
+            with fitz.open(stream=data, filetype="pdf") as pdf:
+                if pdf.is_encrypted and not pdf.authenticate(""):
+                    raise HTTPException(400, "Password-protected PDFs are not supported.")
+                if page_index < 0 or page_index >= len(pdf):
+                    raise HTTPException(400, "PDF page number is out of range.")
+                page = pdf[page_index]
+                pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(400, "Could not render the selected PDF page.") from exc
+    else:
+        image = image_from_bytes(data)
     fd, path = tempfile.mkstemp(suffix=".png")
     try:
         with os.fdopen(fd, "wb") as target:
@@ -334,7 +349,7 @@ def _detect_preserved_codes(image: Image.Image) -> list[dict]:
 
 
 @app.post("/api/export/docx")
-async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0)):
+async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0), corrections: str = Form("[]")):
     """Build a DOCX with native editable OCR text/tables and an exact source-image reference page."""
     if lang not in {"eng", "hin", "eng+hin"}:
         raise HTTPException(400, "Supported OCR languages are eng, hin and eng+hin.")
@@ -367,6 +382,23 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
             raise HTTPException(503, f"OCR is unavailable or failed: {exc}") from exc
 
         lines = [dict(item) for item in results if item.get("type") == "line" and item.get("text", "").strip()]
+        try:
+            correction_items = json.loads(corrections)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise HTTPException(400, "OCR corrections must be a valid JSON array.") from exc
+        if not isinstance(correction_items, list) or len(correction_items) > 2000:
+            raise HTTPException(400, "OCR corrections must be an array containing at most 2,000 entries.")
+        for correction in correction_items:
+            if not isinstance(correction, dict):
+                raise HTTPException(400, "Each OCR correction must contain an index and text.")
+            index = correction.get("index")
+            text_value = correction.get("text")
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(lines):
+                raise HTTPException(400, "An OCR correction refers to an invalid line index.")
+            if not isinstance(text_value, str) or len(text_value) > 2000:
+                raise HTTPException(400, "Corrected OCR text must be a string of at most 2,000 characters.")
+            lines[index]["text"] = text_value.strip()
+        lines = [item for item in lines if item.get("text", "").strip()]
         try:
             for item in lines:
                 item["style"] = estimate_text_style(image_path, item["bbox"])
@@ -498,6 +530,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                    "X-OCR-Line-Count": str(len(lines)), "X-Detected-Table-Count": str(len(tables)),
                    "X-Preserved-Code-Count": str(len(preserved_codes)),
                    "X-Preserved-Code-Types": ",".join(code["kind"] for code in preserved_codes),
+                   "X-OCR-Correction-Count": str(len(correction_items)),
                    "X-Docx-Mode": "editable-text-with-original-reference-and-preserved-codes"}
         return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
     finally:
