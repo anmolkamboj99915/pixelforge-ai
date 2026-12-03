@@ -7,3 +7,4 @@ opencv-contrib-python-headless==4.11.0.86
 numpy==2.2.5
 pytesseract==0.3.13
 httpx==0.28.1
+python-dotenv==1.1.0
