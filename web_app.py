@@ -441,6 +441,9 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
             if object_type == "table":
                 geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
                 vertical_gap = max(0, y - previous_line_bottom)
+                spacer = document.add_paragraph()
+                spacer.paragraph_format.space_before = Pt(vertical_gap * scale)
+                spacer.paragraph_format.space_after = Pt(0)
                 word_table = document.add_table(rows=item["rows"], cols=item["columns"])
                 word_table.style = "Table Grid"
                 word_table.autofit = False
@@ -489,9 +492,6 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                     if row_heights:
                         row.height = Pt(max(1, sum(row_heights) / len(row_heights) * scale))
                         row.height_rule = 2
-                spacer = document.add_paragraph()
-                spacer.paragraph_format.space_before = Pt(vertical_gap * scale)
-                spacer.paragraph_format.space_after = Pt(0)
                 # Word places tables in document flow; the indent and preceding spacing
                 # preserve their horizontal and approximate vertical source coordinates.
                 previous_line_bottom = y + box_height
