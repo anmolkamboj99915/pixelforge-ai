@@ -350,7 +350,9 @@ class PixelForgeWebApiTests(unittest.TestCase):
         detected = [{"kind": "QR", "bbox": [48, 48, 56, 56], "image": code_crop}]
         with patch("web_app.extract_ocr_results", return_value=fake_results), \
              patch("web_app.estimate_text_style", return_value={"text_color": "#202020", "background_color": "#ffffff", "font_size": 12, "alignment": "left"}), \
-             patch("web_app._detect_preserved_codes", return_value=detected):
+             patch("web_app._detect_preserved_codes", return_value=detected), \
+             patch("web_app._detect_shaded_regions", return_value=[]), \
+             patch("web_app._detect_embedded_graphics", return_value=[]):
             response = self.client.post(
                 "/api/export/docx",
                 data={"lang": "eng", "min_confidence": "20"},
@@ -364,7 +366,9 @@ class PixelForgeWebApiTests(unittest.TestCase):
         editable_text = "\n".join(paragraph.text for paragraph in document.paragraphs)
         self.assertIn("Header text", editable_text)
         self.assertNotIn("QR FALSE OCR", editable_text)
-        self.assertGreaterEqual(len(document.inline_shapes), 2)
+        anchors = document.part._element.xpath(".//wp:anchor")
+        self.assertEqual(len(anchors), 1)
+        self.assertEqual(len(document.inline_shapes), 1)  # Unchanged source reference image.
 
 
     def test_editable_docx_applies_user_review_corrections(self):
