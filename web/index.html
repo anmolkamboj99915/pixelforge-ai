@@ -352,7 +352,7 @@ $('saveDocx').onclick=async()=>{
   const response=await fetch('/api/export/docx',{method:'POST',body:form});
   if(!response.ok){let message='DOCX export failed';try{message=(await response.json()).detail||message}catch{}throw new Error(message)}
   const blob=await response.blob();const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=(source.name.replace(/\\.[^.]+$/,'')||'document')+'_editable.docx';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
-  toast('Editable Word exported · '+(response.headers.get('x-ocr-line-count')||'0')+' OCR lines');
+  toast('Editable Word exported · '+(response.headers.get('x-ocr-line-count')||'0')+' OCR lines · '+(response.headers.get('x-preserved-code-count')||'0')+' QR/barcode preserved');
  }catch(error){toast(error.message)}finally{button.disabled=false;button.textContent='↓ Image → Editable Word (DOCX)'}
 };
 $('savePdf').onclick=async()=>{if(!sourceFile)return toast('Open a document first');try{await flushPendingTextEdits();const pages=Object.assign({},pdfSnapshots);if(docType==='pdf')pages[String(pageIndex)]=canvas.toDataURL('image/png');else pages['0']=canvas.toDataURL('image/png');const f=new FormData();f.append('file',sourceFile);f.append('edited_pages',JSON.stringify(pages));const r=await api('/api/export/pdf',f);download(await r.blob(),'pixelforge-edited.pdf');toast('PDF exported')}catch(e){toast(e.message)}};
