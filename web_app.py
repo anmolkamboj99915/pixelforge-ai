@@ -521,6 +521,8 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                 spacer = document.add_paragraph()
                 spacer.paragraph_format.space_before = Pt(vertical_gap * scale)
                 spacer.paragraph_format.space_after = Pt(0)
+                spacer.paragraph_format.line_spacing = Pt(1)
+                spacer.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
                 word_table = document.add_table(rows=item["rows"], cols=item["columns"])
                 word_table.style = "Table Grid"
                 word_table.autofit = False
