@@ -128,3 +128,8 @@ This remains a reconstruction, not recovery of the original source file: font fa
 ### Editable shaded-region reconstruction
 
 The DOCX exporter makes a conservative pass for broad, nearly uniform pastel or light-grey rectangular fills outside detected tables, rules and preserved codes. Accepted regions are represented as native one-cell Word tables with editable cell shading and approximate source-coordinate width, height and position. Gradients, photographs, patterned backgrounds, very small fills and fills obscured by dense text may be missed. The unchanged original-image reference page remains the visual source of truth.
+
+
+### Independent logo and graphic objects
+
+Image-to-Word export now makes a conservative pass for larger non-text graphic regions. It suppresses OCR line boxes, tables, rules, QR/barcode crops and detected shaded regions before extracting candidate artwork. Accepted regions are inserted as separate inline Word pictures with source-coordinate indents and spacing, so they can be selected, resized and moved independently in Word. This is raster extraction, not vector/logo reconstruction. Small icons, graphics touching text, transparent artwork on white backgrounds and large photographic areas may be missed; the unchanged source reference page is retained.
