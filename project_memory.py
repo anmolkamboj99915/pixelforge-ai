@@ -9,13 +9,12 @@ from pathlib import Path
 from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = Path(os.getenv("PIXELFORGE_DATA_DIR", str(BASE_DIR / "data"))).resolve()
-DB_PATH = DATA_DIR / "project_memory.sqlite3"
 
 
 def _connect() -> sqlite3.Connection:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH, timeout=15)
+    data_dir = Path(os.getenv("PIXELFORGE_DATA_DIR", str(BASE_DIR / "data"))).resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(data_dir / "project_memory.sqlite3", timeout=15)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("PRAGMA foreign_keys=ON")
