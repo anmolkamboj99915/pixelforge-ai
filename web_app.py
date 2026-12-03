@@ -11,10 +11,9 @@ from PIL import Image, ImageOps
 from pixelforge.ocr_tools import extract_ocr_results, estimate_text_style
 from project_memory import initialize_memory, create_project, list_projects, get_project, append_event, save_project_state
 
-initialize_memory()
-
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+initialize_memory()
 WEB_DIR = BASE_DIR / "web"
 MAX_UPLOAD = 25 * 1024 * 1024
 MAX_PIXELS = 40_000_000
