@@ -281,6 +281,99 @@ def _detect_shaded_regions(image: Image.Image, tables: list[dict], rules: list[d
     return regions
 
 
+
+def _detect_embedded_graphics(
+    image: Image.Image,
+    ocr_lines: list[dict],
+    tables: list[dict],
+    rules: list[dict],
+    codes: list[dict],
+    shaded_regions: list[dict],
+) -> list[dict]:
+    """Extract larger non-text graphic regions as independently placeable raster objects."""
+    source = image.convert("RGB")
+    source_width, source_height = source.size
+    max_side = 1800
+    factor = min(1.0, max_side / max(source_width, source_height))
+    work = source if factor == 1.0 else source.resize(
+        (max(1, round(source_width * factor)), max(1, round(source_height * factor))),
+        Image.Resampling.BILINEAR,
+    )
+    rgb = np.asarray(work)
+    height, width = rgb.shape[:2]
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    # Ignore near-white page background but retain dark monochrome and coloured artwork.
+    mask = ((gray < 218) | ((hsv[:, :, 1] > 34) & (hsv[:, :, 2] > 70))).astype(np.uint8) * 255
+
+    sx, sy = width / source_width, height / source_height
+    excluded_source = (
+        [line["bbox"] for line in ocr_lines] +
+        [table["bbox"] for table in tables] +
+        [rule["bbox"] for rule in rules] +
+        [code["bbox"] for code in codes] +
+        [region["bbox"] for region in shaded_regions]
+    )
+    for bx, by, bw, bh in excluded_source:
+        x0, y0 = max(0, int(bx * sx) - 2), max(0, int(by * sy) - 2)
+        x1, y1 = min(width, int((bx + bw) * sx) + 2), min(height, int((by + bh) * sy) + 2)
+        mask[y0:y1, x0:x1] = 0
+
+    close_kernel = cv2.getStructuringElement(
+        cv2.MORPH_RECT, (max(3, width // 110), max(3, height // 110))
+    )
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close_kernel)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
+    min_width, min_height = max(28, int(width * 0.035)), max(18, int(height * 0.02))
+    min_area = max(350, int(width * height * 0.001))
+    candidates = []
+    for label in range(1, count):
+        x, y, box_w, box_h, area = [int(v) for v in stats[label]]
+        if box_w < min_width or box_h < min_height or area < min_area:
+            continue
+        if box_w > width * 0.82 or box_h > height * 0.62 or (x < width * 0.008 or y < height * 0.008):
+            continue
+        if x + box_w > width * 0.992 or y + box_h > height * 0.992:
+            continue
+        crop = rgb[y:y + box_h, x:x + box_w]
+        edges = cv2.Canny(cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY), 60, 150)
+        edge_density = float(np.count_nonzero(edges)) / max(1, box_w * box_h)
+        colour_ratio = float(np.count_nonzero(
+            cv2.cvtColor(crop, cv2.COLOR_RGB2HSV)[:, :, 1] > 34
+        )) / max(1, box_w * box_h)
+        if edge_density < 0.012 and colour_ratio < 0.05 and float(crop.std()) < 13:
+            continue
+        # Map back to source coordinates and avoid any remaining text/table/code overlap.
+        left = max(0, int(x / sx))
+        top = max(0, int(y / sy))
+        right = min(source_width, int(np.ceil((x + box_w) / sx)))
+        bottom = min(source_height, int(np.ceil((y + box_h) / sy)))
+        if any(
+            left < bx + bw and right > bx and top < by + bh and bottom > by
+            for bx, by, bw, bh in excluded_source
+        ):
+            continue
+        pad = max(2, int(round(min(right - left, bottom - top) * 0.025)))
+        left, top = max(0, left - pad), max(0, top - pad)
+        right, bottom = min(source_width, right + pad), min(source_height, bottom + pad)
+        if any(
+            left < item["bbox"][0] + item["bbox"][2] and
+            right > item["bbox"][0] and
+            top < item["bbox"][1] + item["bbox"][3] and
+            bottom > item["bbox"][1]
+            for item in candidates
+        ):
+            continue
+        candidates.append({
+            "kind": "graphic",
+            "bbox": [left, top, right - left, bottom - top],
+            "image": source.crop((left, top, right, bottom)),
+            "edge_density": round(edge_density, 4),
+        })
+    candidates.sort(key=lambda item: (item["bbox"][1], item["bbox"][0]))
+    return candidates
+
+
 @app.post("/api/document/structure")
 async def analyze_document_structure(file: UploadFile = File(...), lang: str = Form("eng+hin"), min_confidence: int = Form(20), page_index: int = Form(0)):
     """Return OCR text blocks enriched with approximate layout and style metadata."""
@@ -505,6 +598,9 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         rule_segments = _detect_rule_segments(image, tables)
         preserved_codes = _detect_preserved_codes(image)
         shaded_regions = _detect_shaded_regions(image, tables, rule_segments, preserved_codes)
+        embedded_graphics = _detect_embedded_graphics(
+            image, lines, tables, rule_segments, preserved_codes, shaded_regions
+        )
 
         document = Document()
         section = document.sections[0]
@@ -523,6 +619,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
 
         table_boxes = [table["bbox"] for table in tables]
         code_boxes = [code["bbox"] for code in preserved_codes]
+        graphic_boxes = [graphic["bbox"] for graphic in embedded_graphics]
         previous_line_bottom = 0
         page_objects = [
             (item["bbox"][1], item["bbox"][0], "text", item)
@@ -530,6 +627,9 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
         ] + [
             (code["bbox"][1], code["bbox"][0], "code", code)
             for code in preserved_codes
+        ] + [
+            (graphic["bbox"][1], graphic["bbox"][0], "graphic", graphic)
+            for graphic in embedded_graphics
         ] + [
             (table["bbox"][1], table["bbox"][0], "table", table)
             for table in tables
@@ -662,10 +762,11 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
             if object_type == "text" and (
                 any(tx <= center_x < tx + tw and ty <= center_y < ty + th for tx, ty, tw, th in table_boxes)
                 or any(cx <= center_x < cx + cw and cy <= center_y < cy + ch for cx, cy, cw, ch in code_boxes)
+                or any(gx <= center_x < gx + gw and gy <= center_y < gy + gh for gx, gy, gw, gh in graphic_boxes)
             ):
                 continue
             geometry = pixel_box_to_word_points(item["bbox"], image.width, scale)
-            if object_type == "code":
+            if object_type in {"code", "graphic"}:
                 paragraph = document.add_paragraph()
                 paragraph.paragraph_format.left_indent = Pt(geometry["left_points"])
                 paragraph.paragraph_format.right_indent = Pt(geometry["right_points"])
@@ -738,6 +839,7 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
                    "X-Preserved-Code-Types": ",".join(code["kind"] for code in preserved_codes),
                    "X-OCR-Correction-Count": str(len(correction_items)),
                    "X-Shaded-Region-Count": str(len(shaded_regions)),
+                   "X-Preserved-Graphic-Count": str(len(embedded_graphics)),
                    "X-Docx-Mode": "editable-text-with-original-reference-and-preserved-codes"}
         return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers=headers)
     finally:
