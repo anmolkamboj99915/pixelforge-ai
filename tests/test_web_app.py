@@ -602,5 +602,54 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(shaded_cells[0]._tc.tcPr.find(qn("w:shd")).get(qn("w:fill")), "DDEEFF")
 
 
+    def test_embedded_graphic_detector_extracts_large_coloured_region(self):
+        from PIL import Image, ImageDraw
+        from web_app import _detect_embedded_graphics
+
+        image = Image.new("RGB", (320, 240), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((40, 45, 112, 112), fill="#2656b8")
+        draw.ellipse((57, 61, 96, 100), fill="#f2c94c")
+        detected = _detect_embedded_graphics(image, [], [], [], [], [])
+        self.assertEqual(len(detected), 1)
+        self.assertEqual(detected[0]["kind"], "graphic")
+        x, y, width, height = detected[0]["bbox"]
+        self.assertLessEqual(x, 40)
+        self.assertLessEqual(y, 45)
+        self.assertGreaterEqual(x + width, 112)
+        self.assertGreaterEqual(y + height, 112)
+        self.assertEqual(detected[0]["image"].size, (width, height))
+
+    def test_editable_docx_embeds_detected_graphic_as_independent_image(self):
+        from unittest.mock import patch
+        from PIL import Image
+        from docx import Document
+
+        graphic_image = Image.new("RGB", (40, 30), "#336699")
+        graphics = [{
+            "kind": "graphic", "bbox": [25, 30, 40, 30],
+            "image": graphic_image, "edge_density": 0.12,
+        }]
+        with (
+            patch("web_app.extract_ocr_results", return_value=[]),
+            patch("web_app._detect_table_structures", return_value=[]),
+            patch("web_app._detect_rule_segments", return_value=[]),
+            patch("web_app._detect_preserved_codes", return_value=[]),
+            patch("web_app._detect_shaded_regions", return_value=[]),
+            patch("web_app._detect_embedded_graphics", return_value=graphics),
+        ):
+            response = self.client.post(
+                "/api/export/docx",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("graphic.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Preserved-Graphic-Count"], "1")
+        document = Document(io.BytesIO(response.content))
+        self.assertEqual(len(document.inline_shapes), 1)
+        self.assertGreater(document.inline_shapes[0].width, 0)
+
+
+
 if __name__ == "__main__":
     unittest.main()
