@@ -310,6 +310,41 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 415)
 
 
+
+    def test_editable_docx_export_returns_native_word_document_and_reference_image(self):
+        from unittest.mock import patch
+        fake_results = [
+            {"type": "line", "text": "Invoice Number 123", "confidence": 92,
+             "bbox": [12, 18, 120, 18], "font_height": 18},
+            {"type": "line", "text": "Amount 500", "confidence": 88,
+             "bbox": [12, 55, 90, 14], "font_height": 14},
+        ]
+        with patch("web_app.extract_ocr_results", return_value=fake_results), \
+             patch("web_app.estimate_text_style", return_value={"text_color": "#202020", "background_color": "#ffffff", "font_size": 14, "alignment": "left"}):
+            response = self.client.post(
+                "/api/export/docx",
+                data={"lang": "eng", "min_confidence": "20"},
+                files={"file": ("invoice.png", self.png_bytes(), "image/png")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+        self.assertTrue(response.content.startswith(b"PK"))
+        from docx import Document
+        document = Document(io.BytesIO(response.content))
+        text = "\\n".join(paragraph.text for paragraph in document.paragraphs)
+        self.assertIn("Invoice Number 123", text)
+        self.assertIn("Amount 500", text)
+        self.assertGreaterEqual(len(document.inline_shapes), 1)
+        self.assertEqual(response.headers["x-docx-mode"], "editable-text-with-original-reference")
+
+    def test_editable_docx_export_rejects_unsupported_language(self):
+        response = self.client.post(
+            "/api/export/docx",
+            data={"lang": "fra"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_project_memory_persists_chat_edit_events_and_layer_state(self):
         created = self.client.post("/api/projects", json={"title": "Invoice editing session"})
         self.assertEqual(created.status_code, 200)
