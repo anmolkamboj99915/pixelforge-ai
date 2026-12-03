@@ -310,5 +310,53 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 415)
 
 
+    def test_project_memory_persists_chat_edit_events_and_layer_state(self):
+        created = self.client.post("/api/projects", json={"title": "Invoice editing session"})
+        self.assertEqual(created.status_code, 200)
+        project_id = created.json()["id"]
+
+        chat = self.client.post(
+            f"/api/projects/{project_id}/events",
+            json={"event_type": "chat_message", "role": "user", "content": "Change heading to Invoice"},
+        )
+        self.assertEqual(chat.status_code, 200)
+        self.assertTrue(chat.json()["saved"])
+
+        applied = self.client.post(
+            f"/api/projects/{project_id}/events",
+            json={"event_type": "edit_applied", "content": "Applied heading replacement",
+                  "payload": {"action": {"action": "replace_text", "layerId": "L1"}}},
+        )
+        self.assertEqual(applied.status_code, 200)
+
+        state = self.client.put(
+            f"/api/projects/{project_id}/state",
+            json={"format": "pixelforge-project", "layers": [{"id": "L1", "type": "text", "text": "Invoice"}],
+                  "sourceName": "invoice.png", "canvasWidth": 160, "canvasHeight": 100},
+        )
+        self.assertEqual(state.status_code, 200)
+
+        restored = self.client.get(f"/api/projects/{project_id}")
+        self.assertEqual(restored.status_code, 200)
+        self.assertEqual(restored.json()["title"], "Invoice editing session")
+        self.assertEqual(len(restored.json()["events"]), 2)
+        self.assertEqual(restored.json()["events"][0]["content"], "Change heading to Invoice")
+        self.assertEqual(restored.json()["state"]["layers"][0]["text"], "Invoice")
+        self.assertEqual(restored.json()["state"]["sourceName"], "invoice.png")
+
+    def test_project_memory_rejects_unsupported_event_type(self):
+        created = self.client.post("/api/projects", json={"title": "Validation"})
+        project_id = created.json()["id"]
+        response = self.client.post(
+            f"/api/projects/{project_id}/events",
+            json={"event_type": "execute_shell", "content": "not allowed"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_project_memory_returns_404_for_unknown_project(self):
+        response = self.client.get("/api/projects/not-a-real-project")
+        self.assertEqual(response.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
