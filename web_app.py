@@ -1258,9 +1258,14 @@ async def detect_perspective_boundary(file: UploadFile = File(...)):
         raise HTTPException(415,"Use PNG, JPG, BMP, TIFF or WEBP.")
     image=image_from_bytes(data)
     corners,confidence=_detect_document_quadrilateral(image)
+    detected=corners is not None
     if corners is None:
-        raise HTTPException(422,"No confident four-corner page boundary was detected. You can still adjust corners after choosing a clearer scan.")
-    return {"detected":True,"width":image.width,"height":image.height,
+        margin_x=max(1,int(round(image.width*0.04)))
+        margin_y=max(1,int(round(image.height*0.04)))
+        corners=np.array([[margin_x,margin_y],[image.width-1-margin_x,margin_y],
+                          [image.width-1-margin_x,image.height-1-margin_y],
+                          [margin_x,image.height-1-margin_y]],dtype=np.float32)
+    return {"detected":detected,"width":image.width,"height":image.height,
             "confidence":round(confidence,4),"corners":corners.tolist()}
 
 
