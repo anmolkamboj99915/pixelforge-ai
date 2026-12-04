@@ -274,11 +274,12 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
  const left=document.querySelector('.editor-layout>.left'),right=document.querySelector('.editor-layout>.right');
  if(!left||!right)return;
  const keepLeft=new Set(['Tools','Area editing']);
+ const ocrAnchor=right.firstElementChild;
  [...left.children].forEach(section=>{
    const heading=section.querySelector(':scope > .section-title');
    if(!heading)return;
    const title=heading.childNodes[0]?.textContent?.trim()||'';
-   if(!keepLeft.has(title))right.insertBefore(section,right.firstElementChild?.classList.contains('panel-head')?right.children[1]:right.firstElementChild);
+   if(!keepLeft.has(title))right.insertBefore(section,ocrAnchor);
  });
  function addPanelHead(panel,label,side){
    const head=document.createElement('div');head.className='panel-head';
