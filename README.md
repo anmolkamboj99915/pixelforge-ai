@@ -164,3 +164,11 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - The preparation pass uses conservative denoising, local contrast recovery and mild sharpening. Smaller pages are enlarged up to 2× (subject to the 40-megapixel limit); FSRCNN is used only when its model is installed, otherwise Lanczos resampling is used. Upscaling cannot recover details that were absent from the source.
 - Smart Auto now routes textured regions to exemplar patch matching. It compares the known border around the removed area with clean source patches in the expanded local search area, then copies the best matching interior patch. If no sufficiently close exemplar exists, it falls back to blended Telea/Navier–Stokes restoration.
 - Reconstruction compositing changes only pixels inside the requested mask; pixels outside the selected rectangle remain byte-identical. Patch matching is most effective for repeated paper grain, repeated lines, tiles and other locally repeated textures. Unique patterns and large occlusions may still need manual cleanup.
+
+
+### Automatic document deskew
+
+- Image and PDF-page working copies now estimate small scan tilt from long, near-horizontal line segments.
+- Rotation is applied only when at least six line segments agree on a small skew (0.35°–6°) with low angular dispersion. Images without strong document-line evidence retain their original orientation.
+- Deskew expands the output canvas instead of cropping page corners. The applied correction is reported in the `X-Deskew-Angle` response header and in the enhancement method.
+- This is conservative geometric correction, not full four-corner perspective rectification; curved pages and strong camera perspective still require a separate correction workflow.
