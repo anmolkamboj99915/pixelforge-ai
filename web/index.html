@@ -71,6 +71,41 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
 .reconstruction-compare-pane h4{margin:0 0 8px;font:700 11px Manrope,sans-serif;color:var(--muted)}
 .reconstruction-compare-pane img{display:block;width:100%;height:min(68vh,760px);object-fit:contain;background:#fff;border-radius:6px}
 @media(max-width:760px){.reconstruction-compare-grid{grid-template-columns:1fr}.reconstruction-compare-pane img{height:48vh}}
+
+/* Photoshop-style workspace shell */
+.menu-bar{height:42px;display:flex;align-items:center;gap:4px;padding:0 22px;background:#12141d;border-bottom:1px solid var(--line);position:sticky;top:72px;z-index:9}
+.menu-group{position:relative}.menu-group>summary{list-style:none;cursor:pointer;padding:7px 11px;border-radius:7px;color:#c9ccda;font-size:12px}.menu-group>summary::-webkit-details-marker{display:none}.menu-group[open]>summary,.menu-group>summary:hover{background:#28243c;color:#fff}
+.menu-dropdown{position:absolute;top:36px;left:0;min-width:205px;padding:6px;background:#171a25;border:1px solid #39364d;border-radius:10px;box-shadow:0 16px 38px #0009;display:grid;gap:3px;z-index:40}
+.menu-dropdown button{border:0;background:transparent;text-align:left;border-radius:6px;padding:8px 10px;font-size:11px;white-space:nowrap}.menu-dropdown button:hover{background:#2b2740;border-color:transparent}
+.menu-divider{height:1px;background:var(--line);margin:4px 3px}
+.editor-layout{grid-template-columns:var(--left-panel-width,250px) minmax(0,1fr) var(--right-panel-width,310px);gap:9px;transition:grid-template-columns .2s ease}
+.left,.right{padding:0;max-height:calc(100vh - 165px);position:relative}
+.panel-head{height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 11px;border-bottom:1px solid var(--line);background:#171a25;position:sticky;top:0;z-index:2}
+.panel-head strong{font:700 10px Manrope,sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#d8d9e5}
+.panel-head button{padding:4px 8px;font-size:12px;min-width:28px}
+.left>.panel-section,.left>section:not(.panel-head),.right>.panel-section,.right>section:not(.panel-head){padding:14px 13px;margin:0;border-bottom:1px solid var(--line-soft)}
+.left .tool-grid{grid-template-columns:1fr 1fr}
+.left.is-collapsed,.right.is-collapsed{overflow:hidden}
+.left.is-collapsed>:not(.panel-head),.right.is-collapsed>:not(.panel-head){display:none!important}
+.left.is-collapsed .panel-head,.right.is-collapsed .panel-head{height:100%;min-height:150px;align-items:flex-start;flex-direction:column;justify-content:flex-start;padding:10px 7px;gap:12px}
+.left.is-collapsed .panel-head strong,.right.is-collapsed .panel-head strong{writing-mode:vertical-rl;transform:rotate(180deg);margin:0 auto}
+.left.is-collapsed .panel-head button,.right.is-collapsed .panel-head button{margin:0 auto}
+.right{overflow:auto}
+.right .panel-section{padding-bottom:15px}
+#perspectiveEditor{width:min(1000px,96vw);max-height:94vh;background:#11141e;color:var(--text);border:1px solid #51496e;border-radius:15px;padding:18px;box-shadow:0 24px 80px #000b}
+#perspectiveEditor::backdrop{background:#05060be8;backdrop-filter:blur(5px)}
+.perspective-preview-frame{position:relative;width:min(900px,90vw);max-height:65vh;margin:12px auto;overflow:auto;background:#090b12;display:grid;place-items:center}
+.perspective-preview-frame img{display:block;width:100%;height:auto;max-height:65vh;object-fit:contain}
+#perspectiveOverlay{position:absolute;inset:0;width:100%;height:100%;touch-action:none;overflow:visible}
+#perspectiveOverlay polygon{fill:#9275ff24;stroke:#bba8ff;stroke-width:3;vector-effect:non-scaling-stroke;stroke-dasharray:10 5}
+#perspectiveOverlay circle{fill:#f4f0ff;stroke:#7256d4;stroke-width:4;vector-effect:non-scaling-stroke;cursor:grab;touch-action:none}
+#perspectiveOverlay circle:active{cursor:grabbing}
+.perspective-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+.perspective-actions .right-actions{display:flex;gap:8px}
+.perspective-note{font-size:11px;color:var(--muted);line-height:1.6}
+@media(max-width:1150px){.editor-layout{grid-template-columns:var(--left-panel-width,220px) minmax(0,1fr) var(--right-panel-width,290px)}.right{grid-column:auto;max-height:calc(100vh - 165px)}.right #ocrList{display:block}.right .ocrrow{margin-bottom:8px}}
+@media(max-width:760px){.topbar{top:0}.menu-bar{top:62px;padding:0 7px;overflow-x:auto}.menu-group>summary{padding:7px 8px}.app-shell{padding:10px}.editor-layout{grid-template-columns:1fr;gap:8px}.left,.right{max-height:none;grid-column:1}.left{grid-row:2}.right{grid-row:3}.center-panel{grid-row:1}.left.is-collapsed,.right.is-collapsed{height:42px;min-height:42px}.left.is-collapsed .panel-head,.right.is-collapsed .panel-head{height:42px;min-height:42px;flex-direction:row;align-items:center;padding:0 10px}.left.is-collapsed .panel-head strong,.right.is-collapsed .panel-head strong{writing-mode:initial;transform:none;margin:0}.left.is-collapsed .panel-head button,.right.is-collapsed .panel-head button{margin:0}.perspective-preview-frame{width:88vw}}
+
 </style>
 </head>
 <body>
@@ -78,6 +113,29 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
   <div class="brand-wrap"><div class="brand-mark">P</div><div><div class="brand">PIXEL<span>FORGE</span></div><div class="brand-sub">Creative workspace</div></div></div>
   <div class="top-actions"><div class="status-pill"><span class="status-dot"></span><span id="apiStatus">Connecting to studio…</span></div><button class="top-open" id="openTop">＋ Open file</button></div>
 </header>
+<nav class="menu-bar" aria-label="Main menu">
+  <details class="menu-group"><summary>File</summary><div class="menu-dropdown">
+    <button data-menu-action="openTop">Open image / PDF…</button><div class="menu-divider"></div>
+    <button data-menu-action="savePng">Export PNG</button><button data-menu-action="saveJpg">Export JPEG</button><button data-menu-action="savePdf">Export PDF</button><button data-menu-action="saveDocx">Export editable Word</button>
+  </div></details>
+  <details class="menu-group"><summary>Edit</summary><div class="menu-dropdown">
+    <button data-menu-action="undo">Undo</button><button data-menu-action="redo">Redo</button><div class="menu-divider"></div>
+    <button data-menu-action="directEdit">Edit text on page</button><button data-menu-action="saveTextEdits">Apply text edits</button>
+  </div></details>
+  <details class="menu-group"><summary>Image</summary><div class="menu-dropdown">
+    <button data-menu-action="perspectiveAdjust">Adjust page boundary…</button><button data-menu-action="rotate">Rotate 90°</button><button data-menu-action="flipH">Flip horizontal</button><button data-menu-action="flipV">Flip vertical</button><button data-menu-action="enhancePreview">Preview restoration</button>
+  </div></details>
+  <details class="menu-group"><summary>Select</summary><div class="menu-dropdown">
+    <button data-menu-tool="select">Move / Select</button><button data-menu-tool="area-select">Rectangular selection</button><button data-menu-tool="lasso">Lasso selection</button><button data-menu-tool="crop">Crop</button><button data-menu-action="areaClear">Clear selection</button>
+  </div></details>
+  <details class="menu-group"><summary>Text & OCR</summary><div class="menu-dropdown">
+    <button data-menu-action="ocr">Run OCR</button><button data-menu-action="analyzeLayout">Analyze layout</button><button data-menu-action="replace">Replace selected text</button><button data-menu-action="clearOcr">Clear OCR results</button>
+  </div></details>
+  <details class="menu-group"><summary>View</summary><div class="menu-dropdown">
+    <button data-menu-action="fit">Fit canvas</button><button data-menu-action="compareReconstruction">Compare source / canvas</button><div class="menu-divider"></div>
+    <button data-panel-toggle="left">Toggle left tools panel</button><button data-panel-toggle="right">Toggle right properties panel</button>
+  </div></details>
+</nav>
 <div class="app-shell">
   <div class="workspace-heading"><div><div class="eyebrow">Your creative desk</div><h1>Image & PDF Studio</h1><p>Edit, annotate and extract text from your documents in one workspace.</p></div><div class="doc-meta"><span class="meta-chip">✦ Local-style editing</span><span class="meta-chip">Secure temporary processing</span></div></div>
   <main class="editor-layout">
@@ -87,6 +145,7 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
         <label class="filebtn drop-open">＋ <span>Open image / PDF</span><input id="file" type="file" accept=".png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp,.pdf" hidden></label>
         <div class="doc-actions"><button id="prev">← Previous</button><button id="next">Next page →</button></div>
         <div id="pageInfo" class="doc-info">No document open. Choose an image or PDF to begin.</div>
+<button id="perspectiveAdjust" class="action-btn">⌗ Adjust page boundary</button>
       </section>
             <section class="panel-section">
         <h3 class="section-title">Image restoration <small>AI / Enhance</small></h3>
@@ -176,6 +235,13 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
   </main>
 </div>
 <div id="toast"></div>
+<dialog id="perspectiveEditor">
+  <div class="compare-head"><strong>Adjust document boundary</strong><button id="perspectiveClose" type="button">Close</button></div>
+  <p class="perspective-note">Drag the four corner handles to match the page edges. The source file stays unchanged. Applying creates a corrected working copy; use Undo to revert.</p>
+  <div class="perspective-preview-frame"><img id="perspectiveSourceImage" alt="Original source image for page boundary adjustment"><svg id="perspectiveOverlay" xmlns="http://www.w3.org/2000/svg" aria-label="Draggable document boundary"></svg></div>
+  <div id="perspectiveStatus" class="perspective-note">Detecting page boundary…</div>
+  <div class="perspective-actions"><span class="perspective-note">Corners: top-left · top-right · bottom-right · bottom-left</span><div class="right-actions"><button id="perspectiveCancel" type="button">Cancel</button><button id="perspectiveApply" class="active" type="button">Apply perspective correction</button></div></div>
+</dialog>
 <dialog id="docxReview" style="width:min(760px,94vw);max-height:85vh;background:#171923;color:#f4f2ff;border:1px solid #44405d;border-radius:14px;padding:18px">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><strong>Review OCR before Word export</strong><button id="docxReviewClose" type="button">Close</button></div>
   <p class="hint">Correct OCR mistakes below. Each line remains linked to its detected position. Leave a line blank to omit it from the editable reconstruction. The original image stays unchanged on the reference page.</p>
@@ -199,6 +265,115 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
   <div class="compare-caption"><span id="reconstructionSourceSize"></span><span id="reconstructionCurrentSize"></span></div>
 </dialog>
 <script>
+
+// Docked panel layout and Photoshop-style menu commands.
+(function(){
+ const left=document.querySelector('.editor-layout>.left'),right=document.querySelector('.editor-layout>.right');
+ if(!left||!right)return;
+ const keepLeft=new Set(['Tools','Area editing']);
+ [...left.children].forEach(section=>{
+   const heading=section.querySelector(':scope > .section-title');
+   if(!heading)return;
+   const title=heading.childNodes[0]?.textContent?.trim()||'';
+   if(!keepLeft.has(title))right.insertBefore(section,right.firstElementChild?.classList.contains('panel-head')?right.children[1]:right.firstElementChild);
+ });
+ function addPanelHead(panel,label,side){
+   const head=document.createElement('div');head.className='panel-head';
+   const title=document.createElement('strong');title.textContent=label;
+   const toggle=document.createElement('button');toggle.type='button';toggle.textContent=side==='left'?'◂':'▸';
+   toggle.title='Collapse '+label+' panel';toggle.setAttribute('aria-expanded','true');
+   toggle.addEventListener('click',()=>{panel.classList.toggle('is-collapsed');const expanded=!panel.classList.contains('is-collapsed');toggle.setAttribute('aria-expanded',String(expanded));toggle.textContent=expanded?(side==='left'?'◂':'▸'):(side==='left'?'▸':'◂');toggle.title=(expanded?'Collapse ':'Expand ')+label+' panel'});
+   head.append(title,toggle);panel.prepend(head);
+ }
+ addPanelHead(left,'Tools','left');addPanelHead(right,'Properties','right');
+ document.querySelectorAll('[data-menu-action]').forEach(button=>button.addEventListener('click',()=>{
+   const target=document.getElementById(button.dataset.menuAction);if(target)target.click();
+   document.querySelectorAll('.menu-group[open]').forEach(menu=>menu.removeAttribute('open'));
+ }));
+ document.querySelectorAll('[data-menu-tool]').forEach(button=>button.addEventListener('click',()=>{
+   const target=document.querySelector('[data-tool="'+button.dataset.menuTool+'"]');if(target)target.click();
+   document.querySelectorAll('.menu-group[open]').forEach(menu=>menu.removeAttribute('open'));
+ }));
+ document.querySelectorAll('[data-panel-toggle]').forEach(button=>button.addEventListener('click',()=>{
+   const panel=button.dataset.panelToggle==='left'?left:right;panel.querySelector('.panel-head button')?.click();
+   document.querySelectorAll('.menu-group[open]').forEach(menu=>menu.removeAttribute('open'));
+ }));
+})();
+
+// Interactive four-corner perspective adjustment against the original upload.
+(function(){
+ const openButton=document.getElementById('perspectiveAdjust');
+ if(!openButton)return;
+ const dialog=document.getElementById('perspectiveEditor'),image=document.getElementById('perspectiveSourceImage');
+ const svg=document.getElementById('perspectiveOverlay'),status=document.getElementById('perspectiveStatus');
+ const apply=document.getElementById('perspectiveApply');
+ let corners=[],imageWidth=0,imageHeight=0,dragIndex=-1,objectUrl=null;
+ function draw(){
+   svg.setAttribute('viewBox','0 0 '+imageWidth+' '+imageHeight);
+   svg.innerHTML='';
+   const polygon=document.createElementNS('http://www.w3.org/2000/svg','polygon');
+   polygon.setAttribute('points',corners.map(p=>p[0]+','+p[1]).join(' '));svg.appendChild(polygon);
+   corners.forEach((point,index)=>{const handle=document.createElementNS('http://www.w3.org/2000/svg','circle');
+     handle.setAttribute('cx',point[0]);handle.setAttribute('cy',point[1]);handle.setAttribute('r',Math.max(12,Math.min(imageWidth,imageHeight)*.018));
+     handle.dataset.index=String(index);svg.appendChild(handle)});
+ }
+ function moveHandle(event){
+   if(dragIndex<0)return;
+   const rect=svg.getBoundingClientRect();
+   corners[dragIndex]=[
+     Math.max(0,Math.min(imageWidth-1,(event.clientX-rect.left)*imageWidth/rect.width)),
+     Math.max(0,Math.min(imageHeight-1,(event.clientY-rect.top)*imageHeight/rect.height))
+   ];draw();
+ }
+ svg.addEventListener('pointerdown',event=>{
+   const handle=event.target.closest('circle');if(!handle)return;
+   dragIndex=Number(handle.dataset.index);svg.setPointerCapture(event.pointerId);event.preventDefault();
+ });
+ svg.addEventListener('pointermove',moveHandle);
+ svg.addEventListener('pointerup',()=>{dragIndex=-1});
+ svg.addEventListener('pointercancel',()=>{dragIndex=-1});
+ async function openEditor(){
+   if(!window.PF_CURRENT_DOCUMENT_NAME||!document.getElementById('file').files[0]&&!window.PF_SOURCE_FILE){
+     if(!window.PF_CURRENT_DOCUMENT_NAME){status.textContent='Open an image first.';return}
+   }
+   const file=document.getElementById('file').files[0]||window.PF_SOURCE_FILE;
+   if(!file){status.textContent='The original upload is unavailable. Reopen the image to adjust its boundary.';return}
+   if(file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')){status.textContent='Manual four-corner correction is available for raster images. PDF page geometry is already defined.';return}
+   openButton.disabled=true;apply.disabled=true;status.textContent='Detecting page boundary from the original image…';
+   if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(file);image.src=objectUrl;
+   try{
+     const form=new FormData();form.append('file',file);
+     const response=await fetch('/api/perspective/detect',{method:'POST',body:form});
+     const payload=await response.json();if(!response.ok)throw Error(payload.detail||'Page boundary detection failed');
+     imageWidth=payload.width;imageHeight=payload.height;corners=payload.corners.map(p=>[Number(p[0]),Number(p[1])]);
+     await new Promise((resolve,reject)=>{if(image.complete&&image.naturalWidth)resolve();else{image.onload=resolve;image.onerror=reject}});
+     draw();status.textContent='Boundary detected · confidence '+Math.round(payload.confidence*100)+'%. Drag any corner to refine it.';
+     apply.disabled=false;dialog.showModal();
+   }catch(error){status.textContent=error.message;toast(error.message)}
+   finally{openButton.disabled=false}
+ }
+ openButton.addEventListener('click',openEditor);
+ document.getElementById('perspectiveClose').onclick=()=>dialog.close();
+ document.getElementById('perspectiveCancel').onclick=()=>dialog.close();
+ apply.addEventListener('click',async()=>{
+   const file=document.getElementById('file').files[0]||window.PF_SOURCE_FILE;
+   if(!file||corners.length!==4)return;
+   apply.disabled=true;status.textContent='Applying corrected page geometry…';
+   try{
+     const before=canvas.toDataURL('image/png'),form=new FormData();form.append('file',file);form.append('corners',JSON.stringify(corners));
+     const response=await fetch('/api/perspective/apply',{method:'POST',body:form});
+     if(!response.ok){let message='Perspective correction failed';try{message=(await response.json()).detail||message}catch{}throw Error(message)}
+     const blob=await response.blob();await loadBlob(blob);history=[before];redoStack=[];
+     if(window.PF_CLEAR_ENHANCEMENT_UNDO)window.PF_CLEAR_ENHANCEMENT_UNDO();
+     directEditEnabled=false;clearEditOverlays();document.getElementById('directEdit').disabled=true;
+     updateInfo();if(window.PF_PROJECT_STATE_CHANGED)window.PF_PROJECT_STATE_CHANGED();
+     if(window.PF_RECORD_MEMORY_EVENT)window.PF_RECORD_MEMORY_EVENT('edit_applied','Applied manual perspective correction',{corners,canvasWidth:canvas.width,canvasHeight:canvas.height});
+     dialog.close();toast('Manual perspective correction applied · '+canvas.width+' × '+canvas.height+' px');
+   }catch(error){status.textContent=error.message;toast(error.message)}
+   finally{apply.disabled=false}
+ });
+})();
+
 const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');
 let sourceFile=null,docType='image',pageCount=1,pageIndex=0,tool='select',drawing=false,start=null,history=[],redoStack=[],ocrResults=[],selectedOCR=null,pdfSnapshots={},areaSelection=null,selectionDrag=null,lassoPoints=null,lassoBounds=null,directEditEnabled=false,editOverlays=[],pendingEditPromises=[];
 const lassoSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');lassoSvg.style.cssText='position:fixed;display:none;pointer-events:none;z-index:31;overflow:visible';lassoSvg.innerHTML='<polygon fill="#9275ff22" stroke="#c1adff" stroke-width="1.5" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>';document.body.appendChild(lassoSvg);
