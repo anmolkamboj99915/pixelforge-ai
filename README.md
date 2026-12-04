@@ -216,6 +216,15 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Equal-spacing snapping uses the same screen-scaled tolerance as alignment snapping. Measurements and guides are not part of the exported document.
 
 
+
+### Smart alignment presets with preview
+- Select at least two visible, unlocked objects and choose **Preview equal width** or **Preview equal height** to match that dimension to the active selected object.
+- **Preview match size** matches both width and height to the active selected object while keeping each object's center as close as possible to its original position.
+- **Preview H margins** and **Preview V margins** arrange the selected objects along the chosen axis, preserving their dimensions and using the requested **Outer margin (px)** at both canvas edges. The remaining space is divided into equal gaps.
+- Dashed blue outlines show proposed bounds without changing the objects. Choose **Apply preset** to commit all geometry changes as one undoable edit, or **Cancel preset** to discard the preview.
+- Preset previews require at least two visible, unlocked selected objects. A preview is rejected if the requested margins leave insufficient room. Only one layout preview mode can be active at a time.
+
+
 ### Equal-spacing distribution with preview
 
 - Select at least three visible, unlocked objects and choose **Preview H gaps** or **Preview V gaps** in the Layers panel.
