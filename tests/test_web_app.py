@@ -49,6 +49,14 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.headers["x-working-width"], "320")
         self.assertIn("document-denoise-contrast-sharpen", response.headers["x-document-enhancement"])
 
+
+    def test_open_image_can_return_unmodified_source_for_comparison(self):
+        response=self.client.post("/api/open",data={"enhance":"false"},files={"file":("source.png",self.png_bytes(),"image/png")})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size,(160,100))
+        self.assertEqual(response.headers["x-document-enhancement"],"none-source-image")
+
+
     def test_open_pdf_and_render_second_page(self):
         document = fitz.open()
         document.new_page(width=100, height=80)
