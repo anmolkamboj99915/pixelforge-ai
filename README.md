@@ -214,3 +214,12 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Measurement labels show the exact gap in canvas pixels (for example, **24 px**); the yellow measurement ticks are temporary overlays.
 - When the moving selection is close to equal spacing between two neighboring objects, it snaps to the midpoint where both gaps match and labels them **equal**.
 - Equal-spacing snapping uses the same screen-scaled tolerance as alignment snapping. Measurements and guides are not part of the exported document.
+
+
+### Equal-spacing distribution with preview
+
+- Select at least three visible, unlocked objects and choose **Preview H gaps** or **Preview V gaps** in the Layers panel.
+- The preview keeps the outermost object positions fixed and calculates one identical gap between every neighboring object, using their actual widths or heights.
+- Dashed amber outlines show the proposed object positions without changing the actual layer coordinates. The preview badge reports the calculated gap in canvas pixels.
+- Choose **Apply spacing** to commit the preview as one undoable layer edit, or **Cancel preview** to discard it without changing objects.
+- If the selection changes or the objects cannot fit without overlap, the preview cannot be applied.
