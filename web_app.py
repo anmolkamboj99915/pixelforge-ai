@@ -75,19 +75,22 @@ async def open_document(file: UploadFile = File(...)):
     if suffix==".pdf" or data[:5]==b"%PDF-":
         try:
             with fitz.open(stream=data, filetype="pdf") as doc:
-                if doc.is_encrypted and not doc.authenticate(""):
-                    raise HTTPException(400,"Password-protected PDFs are not supported.")
+                if doc.is_encrypted and not doc.authenticate(""): raise HTTPException(400,"Password-protected PDFs are not supported.")
                 if not len(doc): raise HTTPException(400,"The PDF has no pages.")
                 if len(doc)>100: raise HTTPException(413,"PDFs are limited to 100 pages.")
-                page=doc[0]; pix=page.get_pixmap(matrix=fitz.Matrix(1.7,1.7),alpha=False)
+                page=doc[0]; pix=page.get_pixmap(matrix=fitz.Matrix(2.0,2.0),alpha=False)
                 image=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
-                if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
-                return png_response(image,{"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":"0"})
+                image,method,original_size=_prepare_hd_document(image)
+                if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Enhanced PDF page exceeds 40 megapixels.")
+                headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method}
+                return png_response(image,headers)
         except HTTPException: raise
         except Exception as exc: raise HTTPException(400,"Could not read this PDF.") from exc
     if suffix not in ALLOWED_IMAGES: raise HTTPException(415,"Use PNG, JPG, BMP, TIFF, WEBP or PDF.")
     image=image_from_bytes(data)
-    return png_response(image,{"X-Document-Type":"image","X-Page-Count":"1","X-Page-Width":str(image.width),"X-Page-Height":str(image.height),"X-Page-Index":"0"})
+    image,method,original_size=_prepare_hd_document(image)
+    headers={"X-Document-Type":"image","X-Page-Count":"1","X-Page-Width":str(original_size[0]),"X-Page-Height":str(original_size[1]),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method}
+    return png_response(image,headers)
 
 @app.post("/api/pdf/page")
 async def render_pdf_page(file: UploadFile=File(...), page_index: int=Form(...)):
@@ -97,10 +100,12 @@ async def render_pdf_page(file: UploadFile=File(...), page_index: int=Form(...))
             if doc.is_encrypted and not doc.authenticate(""): raise HTTPException(400,"Password-protected PDFs are not supported.")
             if len(doc)>100: raise HTTPException(413,"PDFs are limited to 100 pages.")
             if page_index<0 or page_index>=len(doc): raise HTTPException(400,"PDF page number is out of range.")
-            page=doc[page_index]; pix=page.get_pixmap(matrix=fitz.Matrix(1.7,1.7),alpha=False)
+            page=doc[page_index]; pix=page.get_pixmap(matrix=fitz.Matrix(2.0,2.0),alpha=False)
             image=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
-            if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
-            return png_response(image,{"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":str(page_index)})
+            image,method,original_size=_prepare_hd_document(image)
+            if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Enhanced PDF page exceeds 40 megapixels.")
+            headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":str(page_index),"X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method}
+            return png_response(image,headers)
     except HTTPException: raise
     except Exception as exc: raise HTTPException(400,"Could not render the requested PDF page.") from exc
 
@@ -932,40 +937,90 @@ def _gradient_reconstruct_rgb(crop: np.ndarray, x0: int, y0: int, x1: int, y1: i
     return result
 
 
+def _patch_texture_reconstruct_rgb(crop: np.ndarray, x0: int, y0: int, x1: int, y1: int):
+    """Copy a matching clean exemplar patch using the known border as its search template."""
+    height, width = crop.shape[:2]
+    patch_h, patch_w = y1 - y0, x1 - x0
+    context = max(6, min(24, min(patch_h, patch_w) // 2))
+    tx0, ty0 = max(0, x0 - context), max(0, y0 - context)
+    tx1, ty1 = min(width, x1 + context), min(height, y1 + context)
+    template_w, template_h = tx1 - tx0, ty1 - ty0
+    if template_w < patch_w + 4 or template_h < patch_h + 4:
+        return None, None
+    template_mask = np.full((template_h, template_w), 255, dtype=np.uint8)
+    inner_x, inner_y = x0 - tx0, y0 - ty0
+    template_mask[inner_y:inner_y + patch_h, inner_x:inner_x + patch_w] = 0
+    if np.count_nonzero(template_mask) < template_mask.size * 0.18:
+        return None, None
+    gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    template = gray[ty0:ty1, tx0:tx1]
+    try:
+        scores = cv2.matchTemplate(gray, template, cv2.TM_SQDIFF_NORMED, mask=template_mask)
+    except cv2.error:
+        return None, None
+    known = np.ones((height, width), dtype=np.uint8)
+    known[y0:y1, x0:x1] = 0
+    integral = cv2.integral(known, sdepth=cv2.CV_32S)
+    sums = (integral[template_h:, template_w:] - integral[:-template_h, template_w:]
+            - integral[template_h:, :-template_w] + integral[:-template_h, :-template_w])
+    valid = sums == template_w * template_h
+    if not np.any(valid):
+        return None, None
+    scores[~valid] = np.inf
+    _, best_score, _, best_location = cv2.minMaxLoc(scores)
+    if not np.isfinite(best_score) or best_score > 0.38:
+        return None, float(best_score) if np.isfinite(best_score) else None
+    sx, sy = best_location
+    source_x, source_y = sx + inner_x, sy + inner_y
+    exemplar = crop[source_y:source_y + patch_h, source_x:source_x + patch_w]
+    if exemplar.shape[:2] != (patch_h, patch_w):
+        return None, float(best_score)
+    return exemplar.copy(), float(best_score)
+
+
 @app.post("/api/inpaint")
 async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form(...), width:int=Form(...), height:int=Form(...), padding:int=Form(12), radius:float=Form(3.0), method:str=Form("auto")):
     data=await read_upload(file); image=image_from_bytes(data)
     if width<=0 or height<=0 or radius<=0 or radius>20: raise HTTPException(400,"Invalid OCR region or inpainting radius.")
     if x<0 or y<0 or x+width>image.width or y+height>image.height: raise HTTPException(400,"OCR region is outside the image.")
-    if method not in {"auto", "telea", "ns", "gradient"}: raise HTTPException(400,"Unsupported background reconstruction method.")
-    rgb=np.asarray(image); pad=max(0,min(padding,80))
+    if method not in {"auto", "telea", "ns", "gradient", "patch"}: raise HTTPException(400,"Unsupported background reconstruction method.")
+    pad=max(0,min(padding,120))
+    if method in {"auto", "patch"}: pad=max(pad,min(max(width,height),96)+8)
     left,top=max(0,x-pad),max(0,y-pad); right,bottom=min(image.width,x+width+pad),min(image.height,y+height+pad)
-    crop=rgb[top:bottom,left:right].copy(); mask=np.zeros(crop.shape[:2],dtype=np.uint8)
+    rgb=np.asarray(image); crop=rgb[top:bottom,left:right].copy(); mask=np.zeros(crop.shape[:2],dtype=np.uint8)
     x0,y0=x-left,y-top;x1,y1=x0+width,y0+height
     mask[y0:y1,x0:x1]=255
     source=cv2.cvtColor(crop,cv2.COLOR_RGB2BGR)
     selected_method=method
     if method=="auto":
         border=np.concatenate((crop[max(0,y0-3):y0+3,:].reshape(-1,3),crop[max(0,y1-3):min(crop.shape[0],y1+3),:].reshape(-1,3),
-                              crop[:,max(0,x0-3):x0+3].reshape(-1,3),crop[:,max(0,x1-3):min(crop.shape[1],x1+3)].reshape(-1,3)),axis=0)
+                               crop[:,max(0,x0-3):x0+3].reshape(-1,3),crop[:,max(0,x1-3):min(crop.shape[1],x1+3)].reshape(-1,3)),axis=0)
         border_gray=cv2.cvtColor(border.reshape(-1,1,3),cv2.COLOR_RGB2GRAY)
         texture=float(np.std(cv2.Laplacian(border_gray,cv2.CV_32F)))
-        selected_method="gradient" if texture<12 else "auto-texture"
+        selected_method="gradient" if texture<12 else "patch"
+    patch_score=None
     if selected_method=="gradient":
         restored_rgb=_gradient_reconstruct_rgb(crop,x0,y0,x1,y1)
+    elif selected_method=="patch":
+        exemplar,patch_score=_patch_texture_reconstruct_rgb(crop,x0,y0,x1,y1)
+        if exemplar is not None:
+            restored_rgb=crop.copy();restored_rgb[y0:y1,x0:x1]=exemplar
+        else:
+            telea=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_TELEA)
+            navier=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_NS)
+            restored_rgb=cv2.cvtColor(cv2.addWeighted(telea,0.55,navier,0.45,0),cv2.COLOR_BGR2RGB)
+            selected_method="patch-fallback-telea-ns"
     elif selected_method=="ns":
         restored=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_NS)
         restored_rgb=cv2.cvtColor(restored,cv2.COLOR_BGR2RGB)
-    elif selected_method=="telea":
+    else:
         restored=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_TELEA)
         restored_rgb=cv2.cvtColor(restored,cv2.COLOR_BGR2RGB)
-    else:
-        telea=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_TELEA)
-        navier=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_NS)
-        blend=cv2.addWeighted(telea,0.55,navier,0.45,0)
-        restored_rgb=cv2.cvtColor(blend,cv2.COLOR_BGR2RGB)
-    output=rgb.copy(); output[top:bottom,left:right]=restored_rgb
-    return png_response(Image.fromarray(output),headers={"X-Background-Restoration-Method":selected_method})
+    # Composite only the requested mask: every source pixel outside it remains byte-identical.
+    output=rgb.copy(); output[y:y+height,x:x+width]=restored_rgb[y0:y1,x0:x1]
+    headers={"X-Background-Restoration-Method":selected_method}
+    if patch_score is not None: headers["X-Patch-Match-Score"]=f"{patch_score:.6f}"
+    return png_response(Image.fromarray(output),headers=headers)
 
 _SUPERRES_MODEL = BASE_DIR / "models" / "FSRCNN_x2.pb"
 _SUPERRES_ENGINE = None
@@ -995,6 +1050,33 @@ def _upscale_fsrcnn(image_bgr: np.ndarray, scale: int) -> tuple[np.ndarray, str]
     if scale == 4:
         result = engine.upsample(result)
     return result, "fsrcnn-pretrained-neural-model"
+
+def _prepare_hd_document(image: Image.Image) -> tuple[Image.Image, str, tuple[int, int]]:
+    """Create an enhanced editing copy while leaving the uploaded source file untouched."""
+    original_size=image.size
+    scale=min(2.0,2400.0/max(image.size),float(np.sqrt(MAX_PIXELS/(image.width*image.height))))
+    method='native-resolution'
+    bgr=cv2.cvtColor(np.asarray(image.convert('RGB')),cv2.COLOR_RGB2BGR)
+    if scale>=1.08:
+        target=(max(1,int(round(image.width*scale))),max(1,int(round(image.height*scale))))
+        if scale>=1.95:
+            bgr,method=_upscale_fsrcnn(bgr,2)
+        else:
+            bgr=cv2.resize(bgr,target,interpolation=cv2.INTER_LANCZOS4)
+            method='lanczos-hd-upscale'
+        if bgr.shape[1]!=target[0] or bgr.shape[0]!=target[1]:
+            bgr=cv2.resize(bgr,target,interpolation=cv2.INTER_LANCZOS4)
+    denoised=cv2.bilateralFilter(bgr,5,12,12)
+    lab=cv2.cvtColor(denoised,cv2.COLOR_BGR2LAB)
+    luminance,a,b=cv2.split(lab)
+    luminance=cv2.createCLAHE(clipLimit=1.25,tileGridSize=(8,8)).apply(luminance)
+    contrasted=cv2.cvtColor(cv2.merge((luminance,a,b)),cv2.COLOR_LAB2BGR)
+    softened=cv2.GaussianBlur(contrasted,(0,0),0.65)
+    enhanced=cv2.addWeighted(contrasted,1.12,softened,-0.12,0)
+    output=Image.fromarray(cv2.cvtColor(enhanced,cv2.COLOR_BGR2RGB))
+    if method=='native-resolution': method='document-denoise-contrast-sharpen'
+    else: method += '+document-denoise-contrast-sharpen'
+    return output,method,original_size
 
 def _enhance_faces(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, int]:
     height, width = image_bgr.shape[:2]
