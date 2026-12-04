@@ -156,3 +156,11 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Smart Auto measures edge texture around the selected region: smooth areas use directional gradient interpolation, while textured areas use a blended Telea/Navier–Stokes restoration.
 - Gradient reconstruction estimates pixels from opposing edges and is intended for smooth gradients and simple ruled backgrounds. Texture restoration is content-dependent and may still need review on repeated patterns, strong perspective, or large removed objects.
 - The API reports the selected restoration path in `X-Background-Restoration-Method` and rejects unknown methods.
+
+
+### HD document working copies and patch-based reconstruction
+
+- Uploading an image or opening a PDF page now creates an enhanced working copy for editing. The uploaded source file remains unchanged; response headers report original and working dimensions plus the processing method.
+- The preparation pass uses conservative denoising, local contrast recovery and mild sharpening. Smaller pages are enlarged up to 2× (subject to the 40-megapixel limit); FSRCNN is used only when its model is installed, otherwise Lanczos resampling is used. Upscaling cannot recover details that were absent from the source.
+- Smart Auto now routes textured regions to exemplar patch matching. It compares the known border around the removed area with clean source patches in the expanded local search area, then copies the best matching interior patch. If no sufficiently close exemplar exists, it falls back to blended Telea/Navier–Stokes restoration.
+- Reconstruction compositing changes only pixels inside the requested mask; pixels outside the selected rectangle remain byte-identical. Patch matching is most effective for repeated paper grain, repeated lines, tiles and other locally repeated textures. Unique patterns and large occlusions may still need manual cleanup.
