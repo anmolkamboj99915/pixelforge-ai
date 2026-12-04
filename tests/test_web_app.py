@@ -661,5 +661,26 @@ class PixelForgeWebApiTests(unittest.TestCase):
 
 
 
+    def test_embedded_graphic_detector_groups_disconnected_white_background_logo_marks(self):
+        from PIL import Image, ImageDraw
+        from web_app import _detect_embedded_graphics
+
+        image = Image.new("RGB", (320, 240), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((60, 70, 82, 94), fill="#1d4f91")
+        draw.rectangle((88, 70, 110, 94), fill="#d49b27")
+        draw.ellipse((68, 78, 75, 86), fill="white")
+        detected = _detect_embedded_graphics(image, [], [], [], [], [])
+        self.assertEqual(len(detected), 1)
+        self.assertTrue(detected[0]["white_background"])
+        x, y, width, height = detected[0]["bbox"]
+        self.assertLessEqual(x, 60)
+        self.assertLessEqual(y, 70)
+        self.assertGreaterEqual(x + width, 110)
+        self.assertGreaterEqual(y + height, 94)
+        self.assertEqual(detected[0]["image"].size, (width, height))
+
+
+
 if __name__ == "__main__":
     unittest.main()
