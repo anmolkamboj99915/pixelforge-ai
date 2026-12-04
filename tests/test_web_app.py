@@ -71,6 +71,15 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(len(payload["corners"]),4)
         self.assertGreaterEqual(payload["confidence"],0.62)
 
+    def test_perspective_detect_endpoint_provides_manual_fallback_corners(self):
+        response=self.client.post("/api/perspective/detect",
+            files={"file":("plain.png",self.png_bytes((320,240),"#777777"),"image/png")})
+        self.assertEqual(response.status_code,200)
+        payload=response.json()
+        self.assertFalse(payload["detected"])
+        self.assertEqual(len(payload["corners"]),4)
+        self.assertEqual(payload["confidence"],0.0)
+
     def test_perspective_apply_uses_manual_corners_and_rejects_invalid_geometry(self):
         import numpy as np
         source=np.full((600,760,3),55,dtype=np.uint8)
