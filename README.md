@@ -137,7 +137,7 @@ Image-to-Word export now makes a conservative pass for larger non-text graphic r
 
 ### Source-versus-canvas comparison
 
-The web editor's **Compare source / current canvas** control opens a side-by-side view of the unchanged uploaded image (or currently selected PDF page) and the current editable canvas. The comparison helps inspect edits before export. It compares canvas state; it does not claim to render the DOCX file or reproduce Microsoft Word's final pagination.
+The web editor's **Compare source / current canvas** control opens a side-by-side view of the unchanged uploaded image (or currently selected PDF page) and the current editable canvas. The comparison request explicitly bypasses the HD working-copy enhancement. The comparison helps inspect edits before export. It compares canvas state; it does not claim to render the DOCX file or reproduce Microsoft Word's final pagination.
 
 
 White-background logo detection groups nearby disconnected colored or dark artwork marks before cropping. The crop retains its original white pixels and is inserted as a separately anchored picture. This improves recovery of logos composed of separated letters or symbols, but is still heuristic and can merge nearby artwork when spacing is small.
