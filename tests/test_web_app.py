@@ -53,6 +53,45 @@ class PixelForgeWebApiTests(unittest.TestCase):
 
 
 
+    def test_perspective_detect_endpoint_returns_source_coordinates(self):
+        import numpy as np
+        source=np.full((600,760,3),55,dtype=np.uint8)
+        corners=np.array([[145,65],[660,105],[610,535],[95,490]],dtype=np.int32)
+        cv2.fillConvexPoly(source,corners,(248,248,245))
+        buffer=io.BytesIO()
+        Image.fromarray(source).save(buffer,format="PNG")
+        response=self.client.post("/api/perspective/detect",
+            files={"file":("page.png",buffer.getvalue(),"image/png")})
+        self.assertEqual(response.status_code,200)
+        payload=response.json()
+        self.assertTrue(payload["detected"])
+        self.assertEqual(payload["width"],760)
+        self.assertEqual(payload["height"],600)
+        self.assertEqual(len(payload["corners"]),4)
+        self.assertGreaterEqual(payload["confidence"],0.62)
+
+    def test_perspective_apply_uses_manual_corners_and_rejects_invalid_geometry(self):
+        import numpy as np
+        source=np.full((600,760,3),55,dtype=np.uint8)
+        original_corners=np.array([[145,65],[660,105],[610,535],[95,490]],dtype=np.int32)
+        cv2.fillConvexPoly(source,original_corners,(248,248,245))
+        buffer=io.BytesIO()
+        Image.fromarray(source).save(buffer,format="PNG")
+        manual=[[150,70],[655,110],[605,530],[100,485]]
+        response=self.client.post("/api/perspective/apply",
+            files={"file":("page.png",buffer.getvalue(),"image/png")},
+            data={"corners":json.dumps(manual)})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.headers["x-perspective-correction"],"true")
+        self.assertEqual(response.headers["x-perspective-confidence"],"manual")
+        corrected=Image.open(io.BytesIO(response.content))
+        self.assertGreater(corrected.width,400)
+        self.assertGreater(corrected.height,300)
+        invalid=self.client.post("/api/perspective/apply",
+            files={"file":("page.png",buffer.getvalue(),"image/png")},
+            data={"corners":json.dumps([[10,10],[10,10],[10,10],[10,10]])})
+        self.assertEqual(invalid.status_code,422)
+
     def test_perspective_correction_rectifies_clear_document_quadrilateral(self):
         import numpy as np
         from web_app import _detect_document_quadrilateral, _perspective_correct_document
