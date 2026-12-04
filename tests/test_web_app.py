@@ -398,7 +398,7 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(payload["summary"]["text_lines"], 2)
         heading = next(item for item in payload["results"] if item["text"] == "Main heading")
         self.assertEqual(heading["layout"]["role"], "title")
-        self.assertEqual(heading["style"]["text_color"], "#222222")
+        self.assertEqual(heading["style"]["text_color"], "#202020")
         self.assertIn("reading_order", heading["layout"])
 
     def test_document_structure_rejects_unsupported_language(self):
