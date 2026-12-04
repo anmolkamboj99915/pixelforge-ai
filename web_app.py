@@ -321,8 +321,11 @@ def _detect_embedded_graphics(
 
     # Group nearby disconnected marks (for example, letters and icon strokes in a
     # logo) into one artwork crop, even when the surrounding canvas is white.
+    # Cap the grouping distance so large scans do not bridge a logo into nearby
+    # OCR text. Small scans retain the original proportional grouping behaviour.
     close_kernel = cv2.getStructuringElement(
-        cv2.MORPH_RECT, (max(3, width // 35), max(3, height // 35))
+        cv2.MORPH_RECT,
+        (max(3, min(21, width // 35)), max(3, min(21, height // 35))),
     )
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close_kernel)
     count, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
