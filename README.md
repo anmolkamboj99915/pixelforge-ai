@@ -198,3 +198,11 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Distribute three or more selected layers evenly across the horizontal or vertical axis while preserving the outermost bounds. Distribution is refused when the objects cannot fit without overlap.
 - Arrow keys nudge selected unlocked layers by 1 canvas pixel; **Shift + Arrow** nudges by 10 pixels.
 - **Delete** or **Backspace** removes all selected unlocked layers. Locked layers are retained, and text inputs remain unaffected.
+
+
+### Marquee selection, snapping and smart alignment guides
+
+- Drag on an empty page area to draw a marquee selection box. Every visible editable object intersecting the box is selected; hold **Shift**, **Ctrl** or **Command** to add the intersecting objects to the current selection.
+- While dragging a selected object or group, nearby object edges and centers, plus the canvas edges and center, act as snap targets. Snapping tolerance is approximately 8 screen pixels and is converted to canvas coordinates.
+- Temporary cyan dashed vertical and horizontal guides show the active snap alignment. Guides are editor overlays and are not included in exported images or project content.
+- Locked visible layers can be selected by marquee but are not moved by group dragging.
