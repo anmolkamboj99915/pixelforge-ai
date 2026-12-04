@@ -61,3 +61,17 @@ jobs:
         run: python -m py_compile web_app.py pixelforge/ocr_tools.py
       - name: Run web API tests
         run: python -m unittest discover -s tests -p "test_web_app.py" -v
+
+  responsive-editor-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check editor JavaScript syntax
+        run: node --check web/layers.js
+      - name: Test responsive constraints and page alignment geometry
+        run: node --test tests/test_responsive_constraints.cjs
