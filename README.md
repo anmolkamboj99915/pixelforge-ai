@@ -190,3 +190,11 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Drag any selected unlocked object to move the selected unlocked layers together.
 - Use the shared selection frame's bottom-right handle to resize the selected layers together while retaining their relative positions. Locked layers remain unchanged.
 - Click the page background to clear the canvas selection.
+
+
+### Layer alignment, distribution and keyboard controls
+
+- Align a multi-selection by left, horizontal center, right, top, vertical center, or bottom edges.
+- Distribute three or more selected layers evenly across the horizontal or vertical axis while preserving the outermost bounds. Distribution is refused when the objects cannot fit without overlap.
+- Arrow keys nudge selected unlocked layers by 1 canvas pixel; **Shift + Arrow** nudges by 10 pixels.
+- **Delete** or **Backspace** removes all selected unlocked layers. Locked layers are retained, and text inputs remain unaffected.
