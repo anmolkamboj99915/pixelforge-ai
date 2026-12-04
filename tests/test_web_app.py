@@ -459,6 +459,37 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+    def test_inpaint_gradient_mode_reconstructs_smooth_background_and_reports_method(self):
+        import numpy as np
+        from PIL import Image
+        height, width = 80, 120
+        pixels = np.zeros((height, width, 3), dtype=np.uint8)
+        for y in range(height):
+            for x in range(width):
+                pixels[y, x] = [min(255, 80 + x), min(255, 100 + y), 180]
+        pixels[30:48, 42:78] = [10, 10, 10]
+        source = io.BytesIO()
+        Image.fromarray(pixels).save(source, format="PNG")
+        response = self.client.post(
+            "/api/inpaint",
+            data={"x": "42", "y": "30", "width": "36", "height": "18", "padding": "12", "method": "gradient"},
+            files={"file": ("gradient.png", source.getvalue(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-background-restoration-method"], "gradient")
+        restored = np.asarray(Image.open(io.BytesIO(response.content)).convert("RGB"))
+        self.assertEqual(restored.shape, pixels.shape)
+        self.assertFalse(np.array_equal(restored[30:48, 42:78], pixels[30:48, 42:78]))
+        self.assertTrue(np.all(np.abs(restored[30:48, 42:78].astype(int) - pixels[30:48, 42:78].astype(int)) < 45))
+
+    def test_inpaint_rejects_unknown_reconstruction_method(self):
+        response = self.client.post(
+            "/api/inpaint",
+            data={"x": "10", "y": "10", "width": "20", "height": "10", "method": "invented"},
+            files={"file": ("sample.png", self.png_bytes(), "image/png")},
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_docx_coordinate_geometry_preserves_source_ratio_and_pixel_offsets(self):
         from pixelforge.docx_layout import calculate_page_geometry, pixel_box_to_word_points
 
