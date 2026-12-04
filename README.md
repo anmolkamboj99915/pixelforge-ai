@@ -141,3 +141,6 @@ The web editor's **Compare source / current canvas** control opens a side-by-sid
 
 
 White-background logo detection groups nearby disconnected colored or dark artwork marks before cropping. The crop retains its original white pixels and is inserted as a separately anchored picture. This improves recovery of logos composed of separated letters or symbols, but is still heuristic and can merge nearby artwork when spacing is small.
+
+
+Graphic grouping uses a capped morphology kernel on large scans to reduce accidental merging with nearby OCR text. OCR regions remain excluded from graphic crops.
