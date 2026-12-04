@@ -171,6 +171,7 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - The editor places the tool palette in a collapsible left dock and document, transform, enhancement, history, export, OCR and selection properties in a collapsible right dock. Both panels can be expanded or collapsed independently.
 - The top menu bar groups File, Edit, Image, Select, Text & OCR and View commands. Menu actions trigger the same underlying editor controls, so keyboard shortcuts and existing workflows remain available.
 - The Photoshop-style Layers section is integrated into the right Properties dock. It lists the locked source/background image and independent text, graphic/image, shape and table layers, with per-layer visibility, locking, deletion, duplication and stacking-order controls.
+- Layer rows include visual thumbnails, drag-and-drop stacking order and collapsible group headers. Group collapse state is saved in `.pfx` projects. The background can be replaced independently from overlay layers; existing layer coordinates and OCR boxes are scaled to the replacement dimensions, and a dedicated Undo background action restores the previous source image.
 - Shift-click layer names to multi-select, then use **Group selected** or **Ungroup**. Groups are persisted with editable layer state and exposed to the AI layer context; renaming is available for individual layers. The source/background layer remains fixed and can be hidden or shown independently of overlay objects.
 
 ### Automatic document deskew
