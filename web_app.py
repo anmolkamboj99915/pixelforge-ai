@@ -973,7 +973,7 @@ def _patch_texture_reconstruct_rgb(crop: np.ndarray, x0: int, y0: int, x1: int, 
     if not np.any(valid):
         return None, None
     scores[~valid] = np.inf
-    _, best_score, _, best_location = cv2.minMaxLoc(scores)
+    best_score, _, best_location, _ = cv2.minMaxLoc(scores)
     if not np.isfinite(best_score) or best_score > 0.38:
         return None, float(best_score) if np.isfinite(best_score) else None
     sx, sy = best_location
