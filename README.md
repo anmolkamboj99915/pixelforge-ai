@@ -150,3 +150,9 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - The panel supports replacement or removal, separate text/background colours, and an on-page eyedropper for sampling either colour.
 - The old text area can be reconstructed from surrounding pixels or filled with a selected solid colour. Saved OCR edits have no visible selection boundary.
 - Direct inline OCR edits also open the same panel before applying the change.
+
+### Advanced background reconstruction modes
+- The text-change panel now offers Smart Auto, Smooth Gradient, Complex Texture (Navier–Stokes), Fast Repair (Telea), and Solid Fill.
+- Smart Auto measures edge texture around the selected region: smooth areas use directional gradient interpolation, while textured areas use a blended Telea/Navier–Stokes restoration.
+- Gradient reconstruction estimates pixels from opposing edges and is intended for smooth gradients and simple ruled backgrounds. Texture restoration is content-dependent and may still need review on repeated patterns, strong perspective, or large removed objects.
+- The API reports the selected restoration path in `X-Background-Restoration-Method` and rejects unknown methods.
