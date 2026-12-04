@@ -96,6 +96,31 @@ test('hidden and locked constrained objects are excluded from reflow', () => {
   assert.deepEqual(preview.ids, ['a']);
 });
 
+test('applying reflow commits geometry as one undoable edit', () => {
+  const items = [object('a', 'text', 10, 10, 20, 20, { responsiveConstraint: { scale: false } })];
+  const preview = { positions: [{ id: 'a', x: 90, y: 70, w: 40, h: 30 }] };
+  let snapshots = 0, renders = 0;
+  const apply = new Function('state', 'snap', 'render', 'notify',
+    'let responsiveConstraintPreview=arguments[4];' + extractFunction('applyResponsiveConstraints') + '; return () => applyResponsiveConstraints();'
+  );
+  apply({ items }, () => snapshots++, () => renders++, () => {}, preview)();
+  assert.deepEqual([items[0].x, items[0].y, items[0].w, items[0].h], [90, 70, 20, 20]);
+  assert.equal(snapshots, 1);
+  assert.equal(renders, 1);
+});
+
+test('cancelling reflow leaves object geometry unchanged and creates no history entry', () => {
+  const items = [object('a', 'image', 10, 20, 30, 40)];
+  let snapshots = 0, renders = 0;
+  const cancel = new Function('state', 'snap', 'render', 'notify',
+    'let responsiveConstraintPreview=arguments[4];' + extractFunction('cancelResponsiveConstraints') + '; return () => cancelResponsiveConstraints();'
+  );
+  cancel({ items }, () => snapshots++, () => renders++, () => {}, { positions: [{ id: 'a', x: 100, y: 200 }] })();
+  assert.deepEqual([items[0].x, items[0].y, items[0].w, items[0].h], [10, 20, 30, 40]);
+  assert.equal(snapshots, 0);
+  assert.equal(renders, 1);
+});
+
 test('reflow apply creates one existing layer-history snapshot and preserves undo integration', () => {
   const code = extractFunction('applyResponsiveConstraints');
   assert.match(code, /snap\(\)/);
