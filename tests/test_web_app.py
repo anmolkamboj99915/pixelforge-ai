@@ -44,7 +44,10 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(response.headers["content-type"], "image/png")
         self.assertEqual(response.headers["x-document-type"], "image")
         self.assertEqual(response.headers["x-page-count"], "1")
-        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (160, 100))
+        self.assertEqual(Image.open(io.BytesIO(response.content)).size, (320, 200))
+        self.assertEqual(response.headers["x-original-width"], "160")
+        self.assertEqual(response.headers["x-working-width"], "320")
+        self.assertIn("document-denoise-contrast-sharpen", response.headers["x-document-enhancement"])
 
     def test_open_pdf_and_render_second_page(self):
         document = fitz.open()
@@ -482,6 +485,38 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertEqual(restored.shape, pixels.shape)
         self.assertFalse(np.array_equal(restored[30:48, 42:78], pixels[30:48, 42:78]))
         self.assertTrue(np.all(np.abs(restored[30:48, 42:78].astype(int) - expected[30:48, 42:78].astype(int)) < 45))
+
+
+    def test_patch_reconstruction_finds_repeated_pattern_and_preserves_pixels_outside_mask(self):
+        import numpy as np
+        from PIL import Image
+        height,width=120,180
+        yy,xx=np.indices((height,width))
+        pattern=((xx//8+yy//8)%2)*55+((xx%8)<2)*35
+        pixels=np.stack([180+pattern,185+pattern,190+pattern],axis=2).clip(0,255).astype(np.uint8)
+        expected=pixels.copy()
+        pixels[48:68,72:108]=[12,12,12]
+        source=io.BytesIO();Image.fromarray(pixels).save(source,format="PNG")
+        response=self.client.post("/api/inpaint",data={"x":"72","y":"48","width":"36","height":"20","padding":"32","method":"patch"},files={"file":("pattern.png",source.getvalue(),"image/png")})
+        self.assertEqual(response.status_code,200)
+        self.assertIn(response.headers["x-background-restoration-method"],{"patch","patch-fallback-telea-ns"})
+        restored=np.asarray(Image.open(io.BytesIO(response.content)).convert("RGB"))
+        outside=np.ones((height,width),dtype=bool);outside[48:68,72:108]=False
+        self.assertTrue(np.array_equal(restored[outside],expected[outside]))
+        self.assertFalse(np.array_equal(restored[48:68,72:108],pixels[48:68,72:108]))
+
+    def test_patch_reconstruction_helper_recovers_clean_exemplar(self):
+        import numpy as np
+        from web_app import _patch_texture_reconstruct_rgb
+        yy,xx=np.indices((100,140))
+        base=((xx//7+yy//7)%2)*80+((xx%7)<2)*40
+        clean=np.stack([base+100,base+105,base+110],axis=2).clip(0,255).astype(np.uint8)
+        damaged=clean.copy();damaged[38:54,54:82]=[0,0,0]
+        result,score=_patch_texture_reconstruct_rgb(damaged,54,38,82,54)
+        self.assertIsNotNone(result)
+        self.assertIsNotNone(score)
+        self.assertLess(float(np.mean(np.abs(result.astype(float)-clean[38:54,54:82].astype(float)))),25.0)
+
 
     def test_inpaint_rejects_unknown_reconstruction_method(self):
         response = self.client.post(
