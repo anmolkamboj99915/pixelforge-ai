@@ -233,6 +233,15 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Page alignment is based on the full canvas dimensions, not the visible viewport or the combined selection bounds.
 
 
+### Responsive object constraints
+- Select one or more visible, unlocked objects in Layers and choose **Fixed margins** or **Proportional position**, then select **Set constraints**.
+- Fixed margins anchors the constrained group to its nearest horizontal and vertical canvas edges and preserves those margins as the canvas changes size. Proportional position preserves the group's top-left position as a proportion of the canvas dimensions.
+- Objects in a constraint group move together, preserving their relative alignment and spacing. Object width and height remain unchanged by default.
+- Enable **Scale dimensions too** before setting constraints to scale object dimensions and internal group spacing proportionally with canvas width and height.
+- When the canvas width or height changes, PixelForge creates a dashed green responsive-reflow preview. Choose **Apply reflow** to commit the proposed geometry as one undoable layer edit, or **Cancel reflow** to leave object geometry unchanged.
+- **Preview reflow** can recalculate the current constraints at the current canvas size. **Clear constraints** removes the selected object's complete constraint group.
+- Constraints are stored in layer data and therefore travel with .pfx projects. Hidden and locked objects are excluded from constraint capture and are never moved by reflow.
+
 ### Equal-spacing distribution with preview
 
 - Select at least three visible, unlocked objects and choose **Preview H gaps** or **Preview V gaps** in the Layers panel.
