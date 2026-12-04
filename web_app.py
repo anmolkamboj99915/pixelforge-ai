@@ -83,9 +83,11 @@ async def open_document(file: UploadFile = File(...), enhance: bool = Form(True)
                 original_size=image.size
                 method="none-source-render"
                 deskew_angle=0.0
-                if enhance: image,method,original_size,deskew_angle=_prepare_hd_document(image)
+                perspective_applied=False
+                perspective_confidence=0.0
+                if enhance: image,method,original_size,deskew_angle,perspective_applied,perspective_confidence=_prepare_hd_document(image)
                 if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
-                headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}"}
+                headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}","X-Perspective-Correction":str(perspective_applied).lower(),"X-Perspective-Confidence":f"{perspective_confidence:.3f}"}
                 return png_response(image,headers)
         except HTTPException: raise
         except Exception as exc: raise HTTPException(400,"Could not read this PDF.") from exc
@@ -94,7 +96,9 @@ async def open_document(file: UploadFile = File(...), enhance: bool = Form(True)
     original_size=image.size
     method="none-source-image"
     deskew_angle=0.0
-    if enhance: image,method,original_size,deskew_angle=_prepare_hd_document(image)
+    perspective_applied=False
+    perspective_confidence=0.0
+    if enhance: image,method,original_size,deskew_angle,perspective_applied,perspective_confidence=_prepare_hd_document(image,allow_perspective=True)
     headers={"X-Document-Type":"image","X-Page-Count":"1","X-Page-Width":str(original_size[0]),"X-Page-Height":str(original_size[1]),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}"}
     return png_response(image,headers)
 
@@ -111,7 +115,9 @@ async def render_pdf_page(file: UploadFile=File(...), page_index: int=Form(...),
             original_size=image.size
             method="none-source-render"
             deskew_angle=0.0
-            if enhance: image,method,original_size,deskew_angle=_prepare_hd_document(image)
+            perspective_applied=False
+            perspective_confidence=0.0
+            if enhance: image,method,original_size,deskew_angle,perspective_applied,perspective_confidence=_prepare_hd_document(image)
             if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
             headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":str(page_index),"X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}"}
             return png_response(image,headers)
@@ -1060,6 +1066,99 @@ def _upscale_fsrcnn(image_bgr: np.ndarray, scale: int) -> tuple[np.ndarray, str]
         result = engine.upsample(result)
     return result, "fsrcnn-pretrained-neural-model"
 
+def _order_document_corners(points: np.ndarray) -> np.ndarray:
+    """Return four image points in top-left, top-right, bottom-right, bottom-left order."""
+    points=np.asarray(points,dtype=np.float32).reshape(4,2)
+    sums=points.sum(axis=1)
+    differences=points[:,1]-points[:,0]
+    return np.array([points[np.argmin(sums)],points[np.argmin(differences)],
+                     points[np.argmax(sums)],points[np.argmax(differences)]],dtype=np.float32)
+
+
+def _detect_document_quadrilateral(image: Image.Image) -> tuple[np.ndarray | None, float]:
+    """Find a dominant, high-contrast page outline; reject weak or ambiguous contours."""
+    rgb=np.asarray(image.convert("RGB"))
+    height,width=rgb.shape[:2]
+    if min(width,height)<120:
+        return None,0.0
+    scale=min(1.0,1400.0/max(width,height))
+    small=cv2.resize(rgb,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA) if scale<1 else rgb
+    gray=cv2.cvtColor(small,cv2.COLOR_RGB2GRAY)
+    blurred=cv2.GaussianBlur(gray,(5,5),0)
+    _,binary=cv2.threshold(blurred,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)
+    candidates=[]
+    image_area=float(gray.shape[0]*gray.shape[1])
+    for mask in (binary,cv2.bitwise_not(binary)):
+        contours,_=cv2.findContours(mask,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
+        for contour in contours:
+            perimeter=cv2.arcLength(contour,True)
+            if perimeter<160:
+                continue
+            polygon=cv2.approxPolyDP(contour,0.018*perimeter,True)
+            if len(polygon)!=4 or not cv2.isContourConvex(polygon):
+                continue
+            area_ratio=float(cv2.contourArea(polygon))/image_area
+            if not 0.20<=area_ratio<=0.985:
+                continue
+            ordered=_order_document_corners(polygon.reshape(4,2))
+            sides=np.linalg.norm(np.roll(ordered,-1,axis=0)-ordered,axis=1)
+            if min(sides)<min(gray.shape)*0.22:
+                continue
+            top,right,bottom,left=sides
+            aspect=max(top,bottom)/max(left,right)
+            if not 0.30<=aspect<=3.2:
+                continue
+            angles=[]
+            for index in range(4):
+                current=ordered[index]
+                before=ordered[(index-1)%4]-current
+                after=ordered[(index+1)%4]-current
+                cosine=float(np.dot(before,after)/(np.linalg.norm(before)*np.linalg.norm(after)+1e-8))
+                angles.append(float(np.degrees(np.arccos(np.clip(cosine,-1.0,1.0)))))
+            if min(angles)<38.0 or max(angles)>142.0:
+                continue
+            polygon_mask=np.zeros(gray.shape,dtype=np.uint8)
+            cv2.fillConvexPoly(polygon_mask,ordered.astype(np.int32),255)
+            inside=float(cv2.mean(gray,mask=polygon_mask)[0])
+            outside=float(cv2.mean(gray,mask=cv2.bitwise_not(polygon_mask))[0])
+            contrast=abs(inside-outside)
+            if contrast<18.0:
+                continue
+            angle_quality=max(0.0,1.0-float(np.std(angles))/45.0)
+            confidence=(0.45+0.25*min(area_ratio/0.65,1.0)
+                        +0.20*min(contrast/90.0,1.0)+0.10*angle_quality)
+            if confidence<0.62:
+                continue
+            candidates.append((confidence*area_ratio,ordered/scale,float(confidence)))
+    if not candidates:
+        return None,0.0
+    _,corners,confidence=max(candidates,key=lambda item:item[0])
+    return corners.astype(np.float32),confidence
+
+
+def _perspective_correct_document(image: Image.Image) -> tuple[Image.Image, float]:
+    """Rectify a confidently detected page quadrilateral without modifying the source."""
+    corners,confidence=_detect_document_quadrilateral(image)
+    if corners is None:
+        return image,0.0
+    top_left,top_right,bottom_right,bottom_left=corners
+    width_a=float(np.linalg.norm(bottom_right-bottom_left))
+    width_b=float(np.linalg.norm(top_right-top_left))
+    height_a=float(np.linalg.norm(top_right-bottom_right))
+    height_b=float(np.linalg.norm(top_left-bottom_left))
+    output_width=max(2,int(round(max(width_a,width_b))))
+    output_height=max(2,int(round(max(height_a,height_b))))
+    scale=min(1.0,float(np.sqrt(MAX_PIXELS/(output_width*output_height))))
+    output_width=max(2,int(round(output_width*scale)))
+    output_height=max(2,int(round(output_height*scale)))
+    destination=np.array([[0,0],[output_width-1,0],
+                          [output_width-1,output_height-1],[0,output_height-1]],dtype=np.float32)
+    transform=cv2.getPerspectiveTransform(corners,destination)
+    warped=cv2.warpPerspective(np.asarray(image.convert("RGB")),transform,
+        (output_width,output_height),flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)
+    return Image.fromarray(warped),confidence
+
+
 def _estimate_document_skew_angle(image: Image.Image) -> float:
     """Return a conservative deskew correction angle, or zero without strong line evidence."""
     gray=np.asarray(image.convert("L"))
@@ -1113,9 +1212,13 @@ def _deskew_document_image(image: Image.Image) -> tuple[Image.Image, float]:
     return Image.fromarray(corrected),angle
 
 
-def _prepare_hd_document(image: Image.Image) -> tuple[Image.Image, str, tuple[int, int], float]:
+def _prepare_hd_document(image: Image.Image, allow_perspective: bool = False) -> tuple[Image.Image, str, tuple[int, int], float, bool, float]:
     """Create an enhanced editing copy while leaving the uploaded source file untouched."""
     original_size=image.size
+    perspective_confidence=0.0
+    if allow_perspective:
+        image,perspective_confidence=_perspective_correct_document(image)
+    perspective_applied=perspective_confidence>0.0
     image,deskew_angle=_deskew_document_image(image)
     scale=min(2.0,2400.0/max(image.size),float(np.sqrt(MAX_PIXELS/(image.width*image.height))))
     method='native-resolution'
@@ -1139,8 +1242,9 @@ def _prepare_hd_document(image: Image.Image) -> tuple[Image.Image, str, tuple[in
     output=Image.fromarray(cv2.cvtColor(enhanced,cv2.COLOR_BGR2RGB))
     if method=='native-resolution': method='document-denoise-contrast-sharpen'
     else: method += '+document-denoise-contrast-sharpen'
+    if perspective_applied: method += f'+perspective-{perspective_confidence:.2f}'
     if deskew_angle: method += f'+deskew-{deskew_angle:+.2f}deg'
-    return output,method,original_size,deskew_angle
+    return output,method,original_size,deskew_angle,perspective_applied,perspective_confidence
 
 def _enhance_faces(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, int]:
     height, width = image_bgr.shape[:2]
