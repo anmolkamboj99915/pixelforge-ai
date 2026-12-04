@@ -1,6 +1,8 @@
 import io
 import unittest
 
+import cv2
+
 import fitz
 from fastapi.testclient import TestClient
 from PIL import Image
