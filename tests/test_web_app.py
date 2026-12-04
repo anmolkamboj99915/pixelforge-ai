@@ -661,6 +661,27 @@ class PixelForgeWebApiTests(unittest.TestCase):
 
 
 
+
+    def test_embedded_graphic_detector_does_not_merge_logo_with_nearby_ocr_text(self):
+        from PIL import Image, ImageDraw
+        from web_app import _detect_embedded_graphics
+
+        image = Image.new("RGB", (1800, 900), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((200, 300, 260, 340), fill="#1d4f91")
+        draw.rectangle((268, 300, 328, 340), fill="#d49b27")
+        draw.text((350, 305), "NEARBY LABEL", fill="#202020")
+        ocr_lines = [{"bbox": [348, 298, 180, 55], "text": "NEARBY LABEL"}]
+
+        detected = _detect_embedded_graphics(image, ocr_lines, [], [], [], [])
+
+        self.assertEqual(len(detected), 1)
+        x, y, width, height = detected[0]["bbox"]
+        self.assertLessEqual(x, 200)
+        self.assertGreaterEqual(x + width, 328)
+        self.assertLess(x + width, 348)
+        self.assertTrue(detected[0]["white_background"])
+
     def test_embedded_graphic_detector_groups_disconnected_white_background_logo_marks(self):
         from PIL import Image, ImageDraw
         from web_app import _detect_embedded_graphics
