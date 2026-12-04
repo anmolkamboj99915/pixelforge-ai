@@ -82,9 +82,9 @@ async def open_document(file: UploadFile = File(...), enhance: bool = Form(True)
                 image=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
                 original_size=image.size
                 method="none-source-render"
-                if enhance: image,method,original_size=_prepare_hd_document(image)
+                if enhance: image,method,original_size,deskew_angle=_prepare_hd_document(image)
                 if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
-                headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method}
+                headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}"}
                 return png_response(image,headers)
         except HTTPException: raise
         except Exception as exc: raise HTTPException(400,"Could not read this PDF.") from exc
@@ -1057,9 +1057,63 @@ def _upscale_fsrcnn(image_bgr: np.ndarray, scale: int) -> tuple[np.ndarray, str]
         result = engine.upsample(result)
     return result, "fsrcnn-pretrained-neural-model"
 
-def _prepare_hd_document(image: Image.Image) -> tuple[Image.Image, str, tuple[int, int]]:
+def _estimate_document_skew_angle(image: Image.Image) -> float:
+    """Return a conservative deskew correction angle, or zero without strong line evidence."""
+    gray=np.asarray(image.convert("L"))
+    height,width=gray.shape
+    scale=min(1.0,1800.0/max(height,width))
+    if scale<1.0:
+        gray=cv2.resize(gray,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA)
+    small_h,small_w=gray.shape
+    edges=cv2.Canny(cv2.GaussianBlur(gray,(3,3),0),50,150)
+    lines=cv2.HoughLinesP(edges,1,np.pi/1800,threshold=60,
+                           minLineLength=max(60,int(small_w*0.16)),maxLineGap=18)
+    if lines is None:
+        return 0.0
+    angles=[]
+    for segment in lines[:,0,:]:
+        x1,y1,x2,y2=map(int,segment)
+        length=float(np.hypot(x2-x1,y2-y1))
+        if length<max(60,small_w*0.16):
+            continue
+        angle=float(np.degrees(np.arctan2(y2-y1,x2-x1)))
+        if abs(angle)<=10.0:
+            angles.append(angle)
+    if len(angles)<6:
+        return 0.0
+    median=float(np.median(angles))
+    deviations=np.abs(np.asarray(angles,dtype=np.float32)-median)
+    if not 0.35<=abs(median)<=6.0 or float(np.median(deviations))>1.2:
+        return 0.0
+    if float(np.mean(deviations<=2.5))<0.65:
+        return 0.0
+    return median
+
+
+def _deskew_document_image(image: Image.Image) -> tuple[Image.Image, float]:
+    """Rotate only when multiple long, near-horizontal document lines agree."""
+    angle=_estimate_document_skew_angle(image)
+    if not angle:
+        return image,0.0
+    rgb=np.asarray(image.convert("RGB"))
+    height,width=rgb.shape[:2]
+    radians=np.deg2rad(angle)
+    new_width=int(np.ceil(height*abs(np.sin(radians))+width*abs(np.cos(radians))))
+    new_height=int(np.ceil(height*abs(np.cos(radians))+width*abs(np.sin(radians))))
+    matrix=cv2.getRotationMatrix2D((width/2.0,height/2.0),angle,1.0)
+    matrix[0,2]+=(new_width-width)/2.0
+    matrix[1,2]+=(new_height-height)/2.0
+    corner_pixels=np.array([rgb[0,0],rgb[0,-1],rgb[-1,0],rgb[-1,-1]],dtype=np.uint8)
+    border=tuple(int(v) for v in np.median(corner_pixels,axis=0))
+    corrected=cv2.warpAffine(rgb,matrix,(new_width,new_height),flags=cv2.INTER_CUBIC,
+                             borderMode=cv2.BORDER_CONSTANT,borderValue=border)
+    return Image.fromarray(corrected),angle
+
+
+def _prepare_hd_document(image: Image.Image) -> tuple[Image.Image, str, tuple[int, int], float]:
     """Create an enhanced editing copy while leaving the uploaded source file untouched."""
     original_size=image.size
+    image,deskew_angle=_deskew_document_image(image)
     scale=min(2.0,2400.0/max(image.size),float(np.sqrt(MAX_PIXELS/(image.width*image.height))))
     method='native-resolution'
     bgr=cv2.cvtColor(np.asarray(image.convert('RGB')),cv2.COLOR_RGB2BGR)
@@ -1082,7 +1136,8 @@ def _prepare_hd_document(image: Image.Image) -> tuple[Image.Image, str, tuple[in
     output=Image.fromarray(cv2.cvtColor(enhanced,cv2.COLOR_BGR2RGB))
     if method=='native-resolution': method='document-denoise-contrast-sharpen'
     else: method += '+document-denoise-contrast-sharpen'
-    return output,method,original_size
+    if deskew_angle: method += f'+deskew-{deskew_angle:+.2f}deg'
+    return output,method,original_size,deskew_angle
 
 def _enhance_faces(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, int]:
     height, width = image_bgr.shape[:2]
