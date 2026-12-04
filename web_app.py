@@ -901,18 +901,70 @@ async def export_editable_docx(file: UploadFile = File(...), lang: str = Form("e
             pass
 
 
+def _gradient_reconstruct_rgb(crop: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
+    """Fill a rectangular mask by interpolating the colours on its four edges."""
+    result = crop.copy()
+    height, width = crop.shape[:2]
+    x0, y0 = max(0, x0), max(0, y0)
+    x1, y1 = min(width, x1), min(height, y1)
+    if x1 <= x0 or y1 <= y0:
+        return result
+    patch_h, patch_w = y1 - y0, x1 - x0
+    region = crop[y0:y1, x0:x1].astype(np.float32)
+    horizontal = np.empty_like(region)
+    vertical = np.empty_like(region)
+    if x0 > 0 and x1 < width:
+        left_edge = crop[y0:y1, x0 - 1].astype(np.float32)
+        right_edge = crop[y0:y1, x1].astype(np.float32)
+        alpha = np.linspace(0.0, 1.0, patch_w + 2, dtype=np.float32)[1:-1][None, :, None]
+        horizontal = left_edge[:, None, :] * (1.0 - alpha) + right_edge[:, None, :] * alpha
+    else:
+        horizontal[:] = np.mean(np.concatenate((crop[max(0,y0-1):y0+1, x0:x1], crop[y1-1:min(height,y1+1), x0:x1]), axis=0), axis=0, keepdims=True)
+    if y0 > 0 and y1 < height:
+        top_edge = crop[y0 - 1, x0:x1].astype(np.float32)
+        bottom_edge = crop[y1, x0:x1].astype(np.float32)
+        alpha = np.linspace(0.0, 1.0, patch_h + 2, dtype=np.float32)[1:-1][:, None, None]
+        vertical = top_edge[None, :, :] * (1.0 - alpha) + bottom_edge[None, :, :] * alpha
+    else:
+        vertical[:] = np.mean(np.concatenate((crop[y0:y1, max(0,x0-1):x0+1], crop[y0:y1, x1-1:min(width,x1+1)]), axis=1), axis=1, keepdims=True)
+    # The two directional estimates preserve simple horizontal and vertical gradients.
+    result[y0:y1, x0:x1] = np.clip((horizontal + vertical) * 0.5, 0, 255).astype(np.uint8)
+    return result
+
+
 @app.post("/api/inpaint")
-async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form(...), width:int=Form(...), height:int=Form(...), padding:int=Form(3), radius:float=Form(3.0)):
+async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form(...), width:int=Form(...), height:int=Form(...), padding:int=Form(12), radius:float=Form(3.0), method:str=Form("auto")):
     data=await read_upload(file); image=image_from_bytes(data)
     if width<=0 or height<=0 or radius<=0 or radius>20: raise HTTPException(400,"Invalid OCR region or inpainting radius.")
     if x<0 or y<0 or x+width>image.width or y+height>image.height: raise HTTPException(400,"OCR region is outside the image.")
-    rgb=np.asarray(image); pad=max(0,min(padding,30))
+    if method not in {"auto", "telea", "ns", "gradient"}: raise HTTPException(400,"Unsupported background reconstruction method.")
+    rgb=np.asarray(image); pad=max(0,min(padding,80))
     left,top=max(0,x-pad),max(0,y-pad); right,bottom=min(image.width,x+width+pad),min(image.height,y+height+pad)
     crop=rgb[top:bottom,left:right].copy(); mask=np.zeros(crop.shape[:2],dtype=np.uint8)
-    mask[y-top:y+height-top,x-left:x+width-left]=255
-    restored=cv2.inpaint(cv2.cvtColor(crop,cv2.COLOR_RGB2BGR),mask,float(radius),cv2.INPAINT_TELEA)
-    output=rgb.copy(); output[top:bottom,left:right]=cv2.cvtColor(restored,cv2.COLOR_BGR2RGB)
-    return png_response(Image.fromarray(output))
+    x0,y0=x-left,y-top;x1,y1=x0+width,y0+height
+    mask[y0:y1,x0:x1]=255
+    source=cv2.cvtColor(crop,cv2.COLOR_RGB2BGR)
+    selected_method=method
+    if method=="auto":
+        border=np.concatenate((crop[max(0,y0-3):y0+3,:].reshape(-1,3),crop[max(0,y1-3):min(crop.shape[0],y1+3),:].reshape(-1,3),
+                              crop[:,max(0,x0-3):x0+3].reshape(-1,3),crop[:,max(0,x1-3):min(crop.shape[1],x1+3)].reshape(-1,3)),axis=0)
+        texture=float(np.std(cv2.cvtColor(border.reshape(-1,1,3),cv2.COLOR_RGB2GRAY)))
+        selected_method="gradient" if texture<18 else "auto-texture"
+    if selected_method=="gradient":
+        restored_rgb=_gradient_reconstruct_rgb(crop,x0,y0,x1,y1)
+    elif selected_method=="ns":
+        restored=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_NS)
+        restored_rgb=cv2.cvtColor(restored,cv2.COLOR_BGR2RGB)
+    elif selected_method=="telea":
+        restored=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_TELEA)
+        restored_rgb=cv2.cvtColor(restored,cv2.COLOR_BGR2RGB)
+    else:
+        telea=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_TELEA)
+        navier=cv2.inpaint(source,mask,float(radius),cv2.INPAINT_NS)
+        blend=cv2.addWeighted(telea,0.55,navier,0.45,0)
+        restored_rgb=cv2.cvtColor(blend,cv2.COLOR_BGR2RGB)
+    output=rgb.copy(); output[top:bottom,left:right]=restored_rgb
+    return png_response(Image.fromarray(output),headers={"X-Background-Restoration-Method":selected_method})
 
 _SUPERRES_MODEL = BASE_DIR / "models" / "FSRCNN_x2.pb"
 _SUPERRES_ENGINE = None
