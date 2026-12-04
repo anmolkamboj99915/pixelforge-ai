@@ -14,8 +14,8 @@ function snap(){state.undo.push(JSON.stringify(state.items));if(state.undo.lengt
 function rect(){return canvas.getBoundingClientRect()}
 function add(type,p={}){snap();const o={id:'L'+(++state.seq),type,name:p.name||type+' '+state.seq,x:p.x??30,y:p.y??30,w:p.w??220,h:p.h??52,text:p.text??'Double-click to edit',color:p.color||'#202020',fontSize:p.fontSize||28,fill:p.fill||'#9275ff',background:p.background||'transparent',src:p.src||'',visible:true,locked:false,ocr:!!p.ocr,ocrRole:p.ocrRole||'',fontFamily:p.fontFamily||'Arial,sans-serif',fontWeight:p.fontWeight||'normal',alignment:p.alignment||'left',rows:p.rows||0,cols:p.cols||0,cells:Array.isArray(p.cells)?p.cells:[],colWidths:Array.isArray(p.colWidths)?p.colWidths:Array(p.cols||0).fill(1),rowHeights:Array.isArray(p.rowHeights)?p.rowHeights:Array(p.rows||0).fill(1),selectedCell:0,merges:Array.isArray(p.merges)?p.merges:[],gridColor:p.gridColor||'#777777',headerBackground:p.headerBackground||'#e9e5f5'};state.items.push(o);state.active=o.id;state.selected=[o.id];render();return o}
 function render(){const r=rect();overlay.innerHTML='';state.items.forEach(o=>{if(!o.visible)return;const el=document.createElement('div');el.className='pf-object'+(o.id===state.active?' selected':'')+(state.selected.includes(o.id)?' multi-selected':'');el.dataset.layerId=o.id;el.style.left=(r.left+o.x*r.width/canvas.width)+'px';el.style.top=(r.top+o.y*r.height/canvas.height)+'px';el.style.width=(o.w*r.width/canvas.width)+'px';el.style.height=(o.h*r.height/canvas.height)+'px';if(o.type==='text'){el.textContent=o.text;el.style.color=o.color;el.style.background=o.background;el.style.fontSize=Math.max(8,o.fontSize*r.height/canvas.height)+'px';el.style.fontFamily=o.fontFamily;el.style.fontWeight=o.fontWeight;el.style.textAlign=o.alignment;el.style.lineHeight='1.15';el.style.whiteSpace='pre-wrap'}else if(o.type==='table'){el.style.display='grid';el.style.gridTemplateColumns=o.colWidths.map(v=>Math.max(.05,Number(v)||1)+'fr').join(' ');el.style.gridTemplateRows=o.rowHeights.map(v=>Math.max(.05,Number(v)||1)+'fr').join(' ');el.style.background=o.background;el.style.fontSize=Math.max(8,o.fontSize*r.height/canvas.height)+'px';o.cells.forEach((value,index)=>{const covered=(o.merges||[]).some(m=>{const dr=Math.floor(index/o.cols)-Math.floor(m.index/o.cols),dc=index%o.cols-m.index%o.cols;return dr>=0&&dr<(m.rowSpan||1)&&dc>=0&&dc<(m.colSpan||1)&&(dr>0||dc>0)});if(covered)return;const merge=(o.merges||[]).find(m=>m.index===index);const cell=document.createElement('div');cell.textContent=value;cell.contentEditable=String(!o.locked);if(merge){cell.style.gridColumn='span '+(merge.colSpan||1);cell.style.gridRow='span '+(merge.rowSpan||1)}cell.spellcheck=false;cell.style.cssText='border:1px solid '+o.gridColor+';padding:4px;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:'+(o.verticalAlign==='middle'?'center':o.verticalAlign==='bottom'?'flex-end':'flex-start')+';white-space:'+(o.wrap===false?'pre':'pre-wrap')+';overflow-wrap:'+(o.wrap===false?'normal':'anywhere')+';color:'+o.color+';font-family:'+o.fontFamily+';font-weight:'+(index<o.cols?'bold':'normal')+';text-align:'+o.alignment+';background:'+(index<o.cols?o.headerBackground:o.background);cell.style.outline=index===o.selectedCell?'2px solid #9275ff':'none';cell.addEventListener('pointerdown',event=>event.stopPropagation());cell.addEventListener('click',()=>{o.selectedCell=index;$('tableColumnWidth').value=Math.round((o.colWidths[index%o.cols]||1)*100);$('tableRowHeight').value=Math.round((o.rowHeights[Math.floor(index/o.cols)]||1)*100);el.querySelectorAll('div').forEach((node,i)=>node.style.outline=i===index?'2px solid #9275ff':'none')});cell.addEventListener('input',()=>{o.cells[index]=cell.textContent});cell.addEventListener('focus',()=>{snap();state.active=o.id;rows()});cell.addEventListener('blur',()=>{o.cells[index]=cell.textContent});el.appendChild(cell)})}else if(o.type==='image'){const im=document.createElement('img');im.src=o.src;el.appendChild(im)}else{el.style.border='2px solid '+o.fill;el.style.background=o.fill+'22'}el.addEventListener('pointerdown',e=>drag(e,o));el.addEventListener('dblclick',()=>{if(o.type==='text'&&!o.locked){el.contentEditable='true';el.focus();el.onblur=()=>{if(el.textContent!==o.text){snap();o.text=el.textContent}el.contentEditable='false';rows()}}});overlay.appendChild(el)});renderSelectionFrame();rows();if(typeof window.PF_PROJECT_STATE_CHANGED==='function')window.PF_PROJECT_STATE_CHANGED()}
-function drawSnapGuides(guides){
- overlay.querySelectorAll('.pf-snap-guide').forEach(node=>node.remove());
+function drawSnapGuides(guides,measurements=[]){
+ overlay.querySelectorAll('.pf-snap-guide,.pf-spacing-indicator').forEach(node=>node.remove());
  const r=rect();
  guides.forEach(g=>{
   const line=document.createElement('div');line.className='pf-snap-guide';
@@ -23,6 +23,25 @@ function drawSnapGuides(guides){
   if(g.axis==='x'){line.style.left=(r.left+g.value*r.width/canvas.width)+'px';line.style.top=r.top+'px';line.style.height=r.height+'px';line.style.borderLeftWidth='1px'}
   else{line.style.top=(r.top+g.value*r.height/canvas.height)+'px';line.style.left=r.left+'px';line.style.width=r.width+'px';line.style.borderTopWidth='1px'}
   overlay.appendChild(line);
+ });
+ measurements.forEach(m=>{
+  const line=document.createElement('div');line.className='pf-spacing-indicator';
+  line.style.cssText='position:fixed;z-index:7;pointer-events:none;background:#f5c451;box-shadow:0 0 0 1px rgba(0,0,0,.25)';
+  let labelX,labelY;
+  if(m.axis==='x'){
+   const x1=r.left+m.start*r.width/canvas.width,x2=r.left+m.end*r.width/canvas.width;
+   const y=r.top+m.cross*r.height/canvas.height;
+   line.style.left=Math.min(x1,x2)+'px';line.style.top=y+'px';line.style.width=Math.max(1,Math.abs(x2-x1))+'px';line.style.height='1px';
+   labelX=(x1+x2)/2;labelY=y-15;
+  }else{
+   const y1=r.top+m.start*r.height/canvas.height,y2=r.top+m.end*r.height/canvas.height;
+   const x=r.left+m.cross*r.width/canvas.width;
+   line.style.left=x+'px';line.style.top=Math.min(y1,y2)+'px';line.style.height=Math.max(1,Math.abs(y2-y1))+'px';line.style.width='1px';
+   labelX=x+5;labelY=(y1+y2)/2-8;
+  }
+  const label=document.createElement('span');label.textContent=Math.round(m.gap)+' px'+(m.equal?' · equal':'');
+  label.style.cssText='position:fixed;left:'+labelX+'px;top:'+labelY+'px;padding:2px 5px;border-radius:3px;background:#332b17;color:#ffe39a;border:1px solid #9d792d;font:10px/1.2 sans-serif;white-space:nowrap;pointer-events:none;z-index:8';
+  overlay.append(line,label);
  });
 }
 function snapGroupPosition(bounds,dx,dy,selectedIds,r){
@@ -33,9 +52,38 @@ function snapGroupPosition(bounds,dx,dy,selectedIds,r){
  const xEdges=[bounds.left+dx,(bounds.left+bounds.right)/2+dx,bounds.right+dx];
  const yEdges=[bounds.top+dy,(bounds.top+bounds.bottom)/2+dy,bounds.bottom+dy];
  let bestX=null,bestY=null;
- xEdges.forEach((v,i)=>xTargets.forEach(t=>{const d=t-v;if(Math.abs(d)<=thresholdX&&(!bestX||Math.abs(d)<Math.abs(bestX.delta)))bestX={delta:d,value:t}}));
- yEdges.forEach((v,i)=>yTargets.forEach(t=>{const d=t-v;if(Math.abs(d)<=thresholdY&&(!bestY||Math.abs(d)<Math.abs(bestY.delta)))bestY={delta:d,value:t}}));
- return {dx:dx+(bestX?.delta||0),dy:dy+(bestY?.delta||0),guides:[...(bestX?[{axis:'x',value:bestX.value}]:[]),...(bestY?[{axis:'y',value:bestY.value}]:[])]};
+ xEdges.forEach(v=>xTargets.forEach(t=>{const d=t-v;if(Math.abs(d)<=thresholdX&&(!bestX||Math.abs(d)<Math.abs(bestX.delta)))bestX={delta:d,value:t}}));
+ yEdges.forEach(v=>yTargets.forEach(t=>{const d=t-v;if(Math.abs(d)<=thresholdY&&(!bestY||Math.abs(d)<Math.abs(bestY.delta)))bestY={delta:d,value:t}}));
+ dx+=bestX?.delta||0;dy+=bestY?.delta||0;
+ let moving={left:bounds.left+dx,right:bounds.right+dx,top:bounds.top+dy,bottom:bounds.bottom+dy};
+ const verticalOverlap=o=>o.y< moving.bottom&&o.y+o.h>moving.top;
+ const horizontalOverlap=o=>o.x<moving.right&&o.x+o.w>moving.left;
+ const left=others.filter(o=>verticalOverlap(o)&&o.x+o.w<=moving.left).sort((a,b)=>(b.x+b.w)-(a.x+a.w))[0];
+ const right=others.filter(o=>verticalOverlap(o)&&o.x>=moving.right).sort((a,b)=>a.x-b.x)[0];
+ const top=others.filter(o=>horizontalOverlap(o)&&o.y+o.h<=moving.top).sort((a,b)=>(b.y+b.h)-(a.y+a.h))[0];
+ const bottom=others.filter(o=>horizontalOverlap(o)&&o.y>=moving.bottom).sort((a,b)=>a.y-b.y)[0];
+ let equalX=false,equalY=false;
+ if(left&&right){
+  const gapL=moving.left-(left.x+left.w),gapR=right.x-moving.right,correction=(gapR-gapL)/2;
+  if(Math.abs(correction)<=thresholdX){dx+=correction;equalX=true}
+ }
+ if(top&&bottom){
+  const gapT=moving.top-(top.y+top.h),gapB=bottom.y-moving.bottom,correction=(gapB-gapT)/2;
+  if(Math.abs(correction)<=thresholdY){dy+=correction;equalY=true}
+ }
+ moving={left:bounds.left+dx,right:bounds.right+dx,top:bounds.top+dy,bottom:bounds.bottom+dy};
+ const measurements=[];
+ const currentLeft=others.filter(o=>o.y<moving.bottom&&o.y+o.h>moving.top&&o.x+o.w<=moving.left).sort((a,b)=>(b.x+b.w)-(a.x+a.w))[0];
+ const currentRight=others.filter(o=>o.y<moving.bottom&&o.y+o.h>moving.top&&o.x>=moving.right).sort((a,b)=>a.x-b.x)[0];
+ const currentTop=others.filter(o=>o.x<moving.right&&o.x+o.w>moving.left&&o.y+o.h<=moving.top).sort((a,b)=>(b.y+b.h)-(a.y+a.h))[0];
+ const currentBottom=others.filter(o=>o.x<moving.right&&o.x+o.w>moving.left&&o.y>=moving.bottom).sort((a,b)=>a.y-b.y)[0];
+ const crossX=(Math.max(moving.top,currentLeft?.y??moving.top,currentRight?.y??moving.top)+Math.min(moving.bottom,currentLeft?currentLeft.y+currentLeft.h:moving.bottom,currentRight?currentRight.y+currentRight.h:moving.bottom))/2;
+ const crossY=(Math.max(moving.left,currentTop?.x??moving.left,currentBottom?.x??moving.left)+Math.min(moving.right,currentTop?currentTop.x+currentTop.w:moving.right,currentBottom?currentBottom.x+currentBottom.w:moving.right))/2;
+ if(currentLeft)measurements.push({axis:'x',start:currentLeft.x+currentLeft.w,end:moving.left,gap:moving.left-currentLeft.x-currentLeft.w,cross:crossX,equal:equalX});
+ if(currentRight)measurements.push({axis:'x',start:moving.right,end:currentRight.x,gap:currentRight.x-moving.right,cross:crossX,equal:equalX});
+ if(currentTop)measurements.push({axis:'y',start:currentTop.y+currentTop.h,end:moving.top,gap:moving.top-currentTop.y-currentTop.h,cross:crossY,equal:equalY});
+ if(currentBottom)measurements.push({axis:'y',start:moving.bottom,end:currentBottom.y,gap:currentBottom.y-moving.bottom,cross:crossY,equal:equalY});
+ return {dx,dy,guides:[...(bestX?[{axis:'x',value:bestX.value}]:[]),...(bestY?[{axis:'y',value:bestY.value}]:[])],measurements};
 }
 function drag(e,o){
  if(e.target.isContentEditable||e.target.tagName==='SPAN')return;
@@ -54,7 +102,7 @@ function drag(e,o){
   const rawDx=(v.clientX-sx)*canvas.width/r.width,rawDy=(v.clientY-sy)*canvas.height/r.height;
   const snapped=snapGroupPosition(bounds,rawDx,rawDy,selectedIds,r);
   starts.forEach(p=>{p.item.x=Math.max(0,Math.min(canvas.width-p.item.w,p.x+snapped.dx));p.item.y=Math.max(0,Math.min(canvas.height-p.item.h,p.y+snapped.dy))});
-  render();drawSnapGuides(snapped.guides);
+  render();drawSnapGuides(snapped.guides,snapped.measurements);
  };
  const up=()=>{window.removeEventListener('pointermove',move);drawSnapGuides([])};
  window.addEventListener('pointermove',move);window.addEventListener('pointerup',up,{once:true});
