@@ -144,3 +144,9 @@ White-background logo detection groups nearby disconnected colored or dark artwo
 
 
 Graphic grouping uses a capped morphology kernel on large scans to reduce accidental merging with nearby OCR text. OCR regions remain excluded from graphic crops.
+
+### Borderless text replacement and colour sampling
+- Selecting an OCR result and choosing Replace text opens a dedicated edit panel instead of a browser prompt.
+- The panel supports replacement or removal, separate text/background colours, and an on-page eyedropper for sampling either colour.
+- The old text area can be reconstructed from surrounding pixels or filled with a selected solid colour. Saved OCR edits have no visible selection boundary.
+- Direct inline OCR edits also open the same panel before applying the change.
