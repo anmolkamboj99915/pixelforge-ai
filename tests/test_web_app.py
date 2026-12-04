@@ -467,6 +467,7 @@ class PixelForgeWebApiTests(unittest.TestCase):
         for y in range(height):
             for x in range(width):
                 pixels[y, x] = [min(255, 80 + x), min(255, 100 + y), 180]
+        expected = pixels.copy()
         pixels[30:48, 42:78] = [10, 10, 10]
         source = io.BytesIO()
         Image.fromarray(pixels).save(source, format="PNG")
@@ -480,7 +481,7 @@ class PixelForgeWebApiTests(unittest.TestCase):
         restored = np.asarray(Image.open(io.BytesIO(response.content)).convert("RGB"))
         self.assertEqual(restored.shape, pixels.shape)
         self.assertFalse(np.array_equal(restored[30:48, 42:78], pixels[30:48, 42:78]))
-        self.assertTrue(np.all(np.abs(restored[30:48, 42:78].astype(int) - pixels[30:48, 42:78].astype(int)) < 45))
+        self.assertTrue(np.all(np.abs(restored[30:48, 42:78].astype(int) - expected[30:48, 42:78].astype(int)) < 45))
 
     def test_inpaint_rejects_unknown_reconstruction_method(self):
         response = self.client.post(
