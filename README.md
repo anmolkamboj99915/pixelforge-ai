@@ -181,3 +181,12 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Deskew expands the output canvas instead of cropping page corners. The applied correction is reported in the `X-Deskew-Angle` response header and in the enhancement method.
 - Raster image uploads also use conservative four-corner page detection before deskew and HD enhancement. Rectification requires a dominant convex quadrilateral, sufficient page area and clear contrast against its surroundings; uncertain images are left unwarped. `X-Perspective-Correction` and `X-Perspective-Confidence` report the decision. PDF pages are not perspective-warped because they already have page geometry.
 - Perspective correction estimates a flat page plane. Use **Image → Adjust page boundary** (or the right Document panel button) to open the original raster image with four draggable corner handles. Apply transforms the untouched upload using the adjusted quadrilateral; Cancel leaves the canvas unchanged, and Undo can revert an applied correction. If automatic detection is uncertain, provisional near-edge corners are provided for manual placement. Curled pages, shadows crossing page edges, low-contrast boundaries, overlapping sheets and backgrounds with strong rectangular objects can still defeat detection; inspect the working copy against the source before editing or export. Manual four-corner correction is raster-image only; PDF pages retain their native page geometry.
+
+
+### Canvas layer selection and multi-object transforms
+
+- Click an editable object on the canvas to select its corresponding layer; locked layers can also be selected.
+- Hold **Shift**, **Ctrl**, or **Command** while clicking objects to toggle them in or out of a multi-selection.
+- Drag any selected unlocked object to move the selected unlocked layers together.
+- Use the shared selection frame's bottom-right handle to resize the selected layers together while retaining their relative positions. Locked layers remain unchanged.
+- Click the page background to clear the canvas selection.
