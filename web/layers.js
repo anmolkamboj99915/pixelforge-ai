@@ -224,7 +224,7 @@ function buildDistributionPreview(axis){
  return {axis,horizontal,gap,positions,ids:sorted.map(o=>o.id),createdAt:Date.now()};
 }
 function previewDistribution(axis){
- layoutPresetPreview=null;
+ layoutPresetPreview=null;responsiveConstraintPreview=null;
  const preview=buildDistributionPreview(axis);
  if(!preview){distributionPreview=null;render();return}
  distributionPreview=preview;
@@ -312,18 +312,22 @@ function setResponsiveConstraints(){
  const scale=!!$('layerConstraintScale').checked;
  const id='RC'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  const constraint={id,mode,scale,baseWidth:canvas.width,baseHeight:canvas.height,
-  anchorX:(left+right/1)/2<=canvas.width/2?'left':'right',
+  anchorX:(left+right)/2<=canvas.width/2?'left':'right',
   anchorY:(top+bottom/1)/2<=canvas.height/2?'top':'bottom',
   marginLeft:left,marginRight:canvas.width-right,marginTop:top,marginBottom:canvas.height-bottom,
   xRatio:left/Math.max(1,canvas.width),yRatio:top/Math.max(1,canvas.height),
   items:targets.map(o=>({id:o.id,x:o.x,y:o.y,w:o.w,h:o.h}))};
- snap();targets.forEach(o=>{o.responsiveConstraint=JSON.parse(JSON.stringify(constraint))});
- responsiveConstraintPreview=null;render();notify('Responsive constraints saved for '+targets.length+' object(s)');
+ const previousIds=new Set(targets.map(o=>o.responsiveConstraint?.id).filter(Boolean));
+ snap();
+ if(previousIds.size)state.items.forEach(o=>{if(previousIds.has(o.responsiveConstraint?.id))delete o.responsiveConstraint});
+ targets.forEach(o=>{o.responsiveConstraint=JSON.parse(JSON.stringify(constraint))});
+ responsiveConstraintPreview=null;distributionPreview=null;layoutPresetPreview=null;render();notify('Responsive constraints saved for '+targets.length+' object(s)');
 }
 function clearResponsiveConstraints(){
  const targets=state.items.filter(o=>state.selected.includes(o.id)&&o.responsiveConstraint);
  if(!targets.length)return notify('Selected objects have no responsive constraints');
- snap();targets.forEach(o=>delete o.responsiveConstraint);
+ const ids=new Set(targets.map(o=>o.responsiveConstraint.id));
+ snap();state.items.forEach(o=>{if(ids.has(o.responsiveConstraint?.id))delete o.responsiveConstraint});
  responsiveConstraintPreview=null;render();notify('Responsive constraints cleared');
 }
 function buildResponsiveConstraintPreview(width=canvas.width,height=canvas.height){
@@ -351,6 +355,7 @@ function buildResponsiveConstraintPreview(width=canvas.width,height=canvas.heigh
  return positions.length?{width,height,positions,ids:positions.map(p=>p.id),constraintIds}:null;
 }
 function previewResponsiveConstraints(){
+ distributionPreview=null;layoutPresetPreview=null;
  const preview=buildResponsiveConstraintPreview();
  if(!preview)return notify('No active responsive constraints found');
  responsiveConstraintPreview=preview;render();notify('Responsive reflow preview ready');
@@ -388,7 +393,7 @@ function detectResponsiveCanvasResize(){
  if(width===lastCanvasSize.width&&height===lastCanvasSize.height)return;
  lastCanvasSize={width,height};
  const preview=buildResponsiveConstraintPreview(width,height);
- if(preview){responsiveConstraintPreview=preview;render();notify('Canvas size changed · review responsive reflow')}
+ if(preview){distributionPreview=null;layoutPresetPreview=null;responsiveConstraintPreview=preview;render();notify('Canvas size changed · review responsive reflow')}
 }
 $('layerConstraintSet').onclick=setResponsiveConstraints;
 $('layerConstraintClear').onclick=clearResponsiveConstraints;
@@ -396,7 +401,7 @@ $('layerConstraintPreview').onclick=previewResponsiveConstraints;
 $('layerConstraintApply').onclick=applyResponsiveConstraints;
 $('layerConstraintCancel').onclick=cancelResponsiveConstraints;
 function previewLayoutPreset(mode){
- distributionPreview=null;
+ distributionPreview=null;responsiveConstraintPreview=null;
  const preview=buildLayoutPresetPreview(mode);
  if(!preview){layoutPresetPreview=null;render();return}
  layoutPresetPreview=preview;render();
