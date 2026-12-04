@@ -50,6 +50,47 @@ class PixelForgeWebApiTests(unittest.TestCase):
         self.assertIn("document-denoise-contrast-sharpen", response.headers["x-document-enhancement"])
 
 
+
+    def test_document_deskew_corrects_consistent_small_rotation(self):
+        from web_app import _deskew_document_image, _estimate_document_skew_angle
+        import numpy as np
+        width,height=600,800
+        source=np.full((height,width,3),255,dtype=np.uint8)
+        for y in range(100,700,65):
+            cv2.line(source,(70,y),(530,y),(20,20,20),2)
+        matrix=cv2.getRotationMatrix2D((width/2,height/2),-3.0,1.0)
+        rotated=cv2.warpAffine(source,matrix,(width,height),borderValue=(255,255,255))
+        rotated_image=Image.fromarray(rotated)
+        estimated=_estimate_document_skew_angle(rotated_image)
+        self.assertGreater(estimated,2.0)
+        self.assertLess(estimated,4.0)
+        corrected,applied=_deskew_document_image(rotated_image)
+        self.assertAlmostEqual(applied,estimated,places=3)
+        self.assertGreaterEqual(corrected.width,width)
+        self.assertGreaterEqual(corrected.height,height)
+
+    def test_document_deskew_leaves_unstructured_photo_orientation_unchanged(self):
+        from web_app import _deskew_document_image
+        image=Image.new("RGB",(240,180),(125,110,95))
+        corrected,angle=_deskew_document_image(image)
+        self.assertEqual(angle,0.0)
+        self.assertEqual(corrected.size,image.size)
+
+    def test_open_image_reports_automatic_deskew_metadata(self):
+        import numpy as np
+        width,height=600,800
+        source=np.full((height,width,3),255,dtype=np.uint8)
+        for y in range(100,700,65):
+            cv2.line(source,(70,y),(530,y),(20,20,20),2)
+        matrix=cv2.getRotationMatrix2D((width/2,height/2),-3.0,1.0)
+        rotated=cv2.warpAffine(source,matrix,(width,height),borderValue=(255,255,255))
+        buffer=io.BytesIO();Image.fromarray(rotated).save(buffer,format="PNG")
+        response=self.client.post("/api/open",files={"file":("tilted-scan.png",buffer.getvalue(),"image/png")})
+        self.assertEqual(response.status_code,200)
+        self.assertGreater(float(response.headers["x-deskew-angle"]),2.0)
+        self.assertIn("deskew-",response.headers["x-document-enhancement"])
+
+
     def test_open_image_can_return_unmodified_source_for_comparison(self):
         response=self.client.post("/api/open",data={"enhance":"false"},files={"file":("source.png",self.png_bytes(),"image/png")})
         self.assertEqual(response.status_code,200)
