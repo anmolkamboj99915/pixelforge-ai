@@ -225,6 +225,14 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Preset previews require at least two visible, unlocked selected objects. A preview is rejected if the requested margins leave insufficient room. Only one layout preview mode can be active at a time.
 
 
+### Canvas alignment presets with preview
+- Select at least two visible, unlocked objects and choose **Preview page left**, **Preview page center H**, or **Preview page right** to align their respective horizontal bounds to the canvas.
+- Choose **Preview page top**, **Preview page center V**, or **Preview page bottom** to align their vertical bounds to the canvas.
+- The presets preserve each object's width and height and move only the selected objects on the chosen axis.
+- Dashed blue outlines show the proposed positions without changing the current layout. Choose **Apply preset** to commit the alignment as one undoable edit, or **Cancel preset** to discard it.
+- Page alignment is based on the full canvas dimensions, not the visible viewport or the combined selection bounds.
+
+
 ### Equal-spacing distribution with preview
 
 - Select at least three visible, unlocked objects and choose **Preview H gaps** or **Preview V gaps** in the Layers panel.
