@@ -231,6 +231,8 @@ function previewDistribution(axis){
  notify((preview.horizontal?'Horizontal':'Vertical')+' equal-gap preview ready · '+Math.round(preview.gap*100)/100+' px gap');
 }
 function renderDistributionPreview(){
+ const apply=$('layerDistributionApply'),cancel=$('layerDistributionCancel');
+ if(apply)apply.disabled=!distributionPreview;if(cancel)cancel.disabled=!distributionPreview;
  if(!distributionPreview)return;
  const r=rect(),items=new Map(state.items.map(o=>[o.id,o]));
  const badge=document.createElement('div');
@@ -244,8 +246,6 @@ function renderDistributionPreview(){
   ghost.style.cssText='position:fixed;left:'+(r.left+p.x*r.width/canvas.width)+'px;top:'+(r.top+p.y*r.height/canvas.height)+'px;width:'+(o.w*r.width/canvas.width)+'px;height:'+(o.h*r.height/canvas.height)+'px;border:2px dashed #f5c451;background:rgba(245,196,81,.10);box-sizing:border-box;pointer-events:none;z-index:10';
   overlay.appendChild(ghost);
  });
- const apply=$('layerDistributionApply'),cancel=$('layerDistributionCancel');
- if(apply)apply.disabled=false;if(cancel)cancel.disabled=false;
 }
 function applyDistributionPreview(){
  if(!distributionPreview)return notify('Create a spacing preview first');
