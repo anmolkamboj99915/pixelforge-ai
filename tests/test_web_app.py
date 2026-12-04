@@ -53,6 +53,46 @@ class PixelForgeWebApiTests(unittest.TestCase):
 
 
 
+    def test_perspective_correction_rectifies_clear_document_quadrilateral(self):
+        import numpy as np
+        from web_app import _detect_document_quadrilateral, _perspective_correct_document
+        source=np.full((600,760,3),55,dtype=np.uint8)
+        corners=np.array([[145,65],[660,105],[610,535],[95,490]],dtype=np.int32)
+        cv2.fillConvexPoly(source,corners,(248,248,245))
+        for y in range(150,460,55):
+            cv2.line(source,(155,y),(590,y+25),(35,35,35),3)
+        original=Image.fromarray(source)
+        detected,confidence=_detect_document_quadrilateral(original)
+        self.assertIsNotNone(detected)
+        self.assertGreaterEqual(confidence,0.62)
+        corrected,applied=_perspective_correct_document(original)
+        self.assertGreaterEqual(applied,0.62)
+        self.assertGreater(corrected.width,400)
+        self.assertGreater(corrected.height,300)
+        self.assertLess(abs(corrected.width/corrected.height-1.25),0.25)
+
+    def test_perspective_correction_rejects_ambiguous_plain_photo(self):
+        from web_app import _perspective_correct_document
+        image=Image.new("RGB",(320,240),(125,110,95))
+        corrected,confidence=_perspective_correct_document(image)
+        self.assertEqual(confidence,0.0)
+        self.assertIs(corrected,image)
+
+    def test_open_raster_reports_perspective_correction_metadata(self):
+        import numpy as np
+        source=np.full((600,760,3),55,dtype=np.uint8)
+        corners=np.array([[145,65],[660,105],[610,535],[95,490]],dtype=np.int32)
+        cv2.fillConvexPoly(source,corners,(248,248,245))
+        for y in range(150,460,55):
+            cv2.line(source,(155,y),(590,y+25),(35,35,35),3)
+        buffer=io.BytesIO()
+        Image.fromarray(source).save(buffer,format="PNG")
+        response=self.client.post("/api/open",files={"file":("perspective-scan.png",buffer.getvalue(),"image/png")})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.headers["x-perspective-correction"],"true")
+        self.assertGreaterEqual(float(response.headers["x-perspective-confidence"]),0.62)
+        self.assertIn("perspective-",response.headers["x-document-enhancement"])
+
     def test_document_deskew_corrects_consistent_small_rotation(self):
         from web_app import _deskew_document_image, _estimate_document_skew_angle
         import numpy as np
