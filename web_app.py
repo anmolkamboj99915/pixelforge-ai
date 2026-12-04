@@ -82,6 +82,7 @@ async def open_document(file: UploadFile = File(...), enhance: bool = Form(True)
                 image=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
                 original_size=image.size
                 method="none-source-render"
+                deskew_angle=0.0
                 if enhance: image,method,original_size,deskew_angle=_prepare_hd_document(image)
                 if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
                 headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}"}
@@ -92,8 +93,9 @@ async def open_document(file: UploadFile = File(...), enhance: bool = Form(True)
     image=image_from_bytes(data)
     original_size=image.size
     method="none-source-image"
-    if enhance: image,method,original_size=_prepare_hd_document(image)
-    headers={"X-Document-Type":"image","X-Page-Count":"1","X-Page-Width":str(original_size[0]),"X-Page-Height":str(original_size[1]),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method}
+    deskew_angle=0.0
+    if enhance: image,method,original_size,deskew_angle=_prepare_hd_document(image)
+    headers={"X-Document-Type":"image","X-Page-Count":"1","X-Page-Width":str(original_size[0]),"X-Page-Height":str(original_size[1]),"X-Page-Index":"0","X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}"}
     return png_response(image,headers)
 
 @app.post("/api/pdf/page")
@@ -108,9 +110,10 @@ async def render_pdf_page(file: UploadFile=File(...), page_index: int=Form(...),
             image=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
             original_size=image.size
             method="none-source-render"
-            if enhance: image,method,original_size=_prepare_hd_document(image)
+            deskew_angle=0.0
+            if enhance: image,method,original_size,deskew_angle=_prepare_hd_document(image)
             if image.width*image.height>MAX_PIXELS: raise HTTPException(413,"Rendered PDF page exceeds 40 megapixels.")
-            headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":str(page_index),"X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method}
+            headers={"X-Document-Type":"pdf","X-Page-Count":str(len(doc)),"X-Page-Width":str(page.rect.width),"X-Page-Height":str(page.rect.height),"X-Page-Index":str(page_index),"X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),"X-Working-Width":str(image.width),"X-Working-Height":str(image.height),"X-Document-Enhancement":method,"X-Deskew-Angle":f"{deskew_angle:.3f}"}
             return png_response(image,headers)
     except HTTPException: raise
     except Exception as exc: raise HTTPException(400,"Could not render the requested PDF page.") from exc
