@@ -948,8 +948,9 @@ async def inpaint_region(file: UploadFile=File(...), x:int=Form(...), y:int=Form
     if method=="auto":
         border=np.concatenate((crop[max(0,y0-3):y0+3,:].reshape(-1,3),crop[max(0,y1-3):min(crop.shape[0],y1+3),:].reshape(-1,3),
                               crop[:,max(0,x0-3):x0+3].reshape(-1,3),crop[:,max(0,x1-3):min(crop.shape[1],x1+3)].reshape(-1,3)),axis=0)
-        texture=float(np.std(cv2.cvtColor(border.reshape(-1,1,3),cv2.COLOR_RGB2GRAY)))
-        selected_method="gradient" if texture<18 else "auto-texture"
+        border_gray=cv2.cvtColor(border.reshape(-1,1,3),cv2.COLOR_RGB2GRAY)
+        texture=float(np.std(cv2.Laplacian(border_gray,cv2.CV_32F)))
+        selected_method="gradient" if texture<12 else "auto-texture"
     if selected_method=="gradient":
         restored_rgb=_gradient_reconstruct_rgb(crop,x0,y0,x1,y1)
     elif selected_method=="ns":
