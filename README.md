@@ -206,3 +206,11 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - While dragging a selected object or group, nearby object edges and centers, plus the canvas edges and center, act as snap targets. Snapping tolerance is approximately 8 screen pixels and is converted to canvas coordinates.
 - Temporary cyan dashed vertical and horizontal guides show the active snap alignment. Guides are editor overlays and are not included in exported images or project content.
 - Locked visible layers can be selected by marquee but are not moved by group dragging.
+
+
+### Live spacing measurements and equal-distance snapping
+
+- During object or group dragging, the editor measures the nearest clear horizontal and vertical gaps to neighboring visible objects.
+- Measurement labels show the exact gap in canvas pixels (for example, **24 px**); the yellow measurement ticks are temporary overlays.
+- When the moving selection is close to equal spacing between two neighboring objects, it snaps to the midpoint where both gaps match and labels them **equal**.
+- Equal-spacing snapping uses the same screen-scaled tolerance as alignment snapping. Measurements and guides are not part of the exported document.
