@@ -1246,6 +1246,73 @@ def _prepare_hd_document(image: Image.Image, allow_perspective: bool = False) ->
     if deskew_angle: method += f'+deskew-{deskew_angle:+.2f}deg'
     return output,method,original_size,deskew_angle,perspective_applied,perspective_confidence
 
+
+@app.post("/api/perspective/detect")
+async def detect_perspective_boundary(file: UploadFile = File(...)):
+    """Return source-image page corners for user adjustment in the editor."""
+    data=await read_upload(file)
+    suffix=Path(file.filename or "").suffix.lower()
+    if suffix==".pdf" or data[:5]==b"%PDF-":
+        raise HTTPException(415,"Manual perspective correction currently supports raster images, not PDF pages.")
+    if suffix not in ALLOWED_IMAGES:
+        raise HTTPException(415,"Use PNG, JPG, BMP, TIFF or WEBP.")
+    image=image_from_bytes(data)
+    corners,confidence=_detect_document_quadrilateral(image)
+    if corners is None:
+        raise HTTPException(422,"No confident four-corner page boundary was detected. You can still adjust corners after choosing a clearer scan.")
+    return {"detected":True,"width":image.width,"height":image.height,
+            "confidence":round(confidence,4),"corners":corners.tolist()}
+
+
+@app.post("/api/perspective/apply")
+async def apply_perspective_boundary(file: UploadFile = File(...), corners: str = Form(...)):
+    """Apply four user-adjustable page corners to the untouched uploaded raster source."""
+    data=await read_upload(file)
+    suffix=Path(file.filename or "").suffix.lower()
+    if suffix==".pdf" or data[:5]==b"%PDF-":
+        raise HTTPException(415,"Manual perspective correction currently supports raster images, not PDF pages.")
+    if suffix not in ALLOWED_IMAGES:
+        raise HTTPException(415,"Use PNG, JPG, BMP, TIFF or WEBP.")
+    image=image_from_bytes(data).convert("RGB")
+    try:
+        points=np.asarray(json.loads(corners),dtype=np.float32)
+    except (TypeError,ValueError,json.JSONDecodeError) as exc:
+        raise HTTPException(422,"Corners must be four coordinate pairs.") from exc
+    if points.shape!=(4,2) or not np.isfinite(points).all():
+        raise HTTPException(422,"Corners must contain four finite coordinate pairs.")
+    height,width=np.asarray(image).shape[:2]
+    if np.any(points[:,0]<0) or np.any(points[:,0]>=width) or np.any(points[:,1]<0) or np.any(points[:,1]>=height):
+        raise HTTPException(422,"Every corner must remain inside the source image.")
+    polygon=np.round(points).astype(np.int32)
+    if not cv2.isContourConvex(polygon) or abs(float(cv2.contourArea(polygon)))<width*height*0.05:
+        raise HTTPException(422,"The four corners must form a valid page quadrilateral.")
+    side_lengths=np.linalg.norm(np.roll(points,-1,axis=0)-points,axis=1)
+    if np.min(side_lengths)<20:
+        raise HTTPException(422,"Each page edge must be at least 20 pixels long.")
+    top_left,top_right,bottom_right,bottom_left=points
+    output_width=max(2,int(round(max(
+        np.linalg.norm(bottom_right-bottom_left),np.linalg.norm(top_right-top_left)))))
+    output_height=max(2,int(round(max(
+        np.linalg.norm(top_right-bottom_right),np.linalg.norm(top_left-bottom_left)))))
+    scale=min(1.0,float(np.sqrt(MAX_PIXELS/(output_width*output_height))))
+    output_width=max(2,int(round(output_width*scale)))
+    output_height=max(2,int(round(output_height*scale)))
+    destination=np.array([[0,0],[output_width-1,0],
+                          [output_width-1,output_height-1],[0,output_height-1]],dtype=np.float32)
+    transform=cv2.getPerspectiveTransform(points,destination)
+    warped=cv2.warpPerspective(np.asarray(image),transform,(output_width,output_height),
+        flags=cv2.INTER_CUBIC,borderMode=cv2.BORDER_REPLICATE)
+    corrected=Image.fromarray(warped)
+    corrected,method,original_size,deskew_angle,_,_=_prepare_hd_document(corrected)
+    headers={"X-Perspective-Correction":"true","X-Perspective-Confidence":"manual",
+             "X-Document-Enhancement":method+"+manual-perspective",
+             "X-Deskew-Angle":f"{deskew_angle:.3f}",
+             "X-Original-Width":str(original_size[0]),"X-Original-Height":str(original_size[1]),
+             "X-Working-Width":str(corrected.width),"X-Working-Height":str(corrected.height)}
+    return png_response(corrected,headers)
+
+
+
 def _enhance_faces(image_bgr: np.ndarray, amount: float) -> tuple[np.ndarray, int]:
     height, width = image_bgr.shape[:2]
     max_side = 1600
