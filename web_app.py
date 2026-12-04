@@ -319,8 +319,10 @@ def _detect_embedded_graphics(
         x1, y1 = min(width, int((bx + bw) * sx) + 2), min(height, int((by + bh) * sy) + 2)
         mask[y0:y1, x0:x1] = 0
 
+    # Group nearby disconnected marks (for example, letters and icon strokes in a
+    # logo) into one artwork crop, even when the surrounding canvas is white.
     close_kernel = cv2.getStructuringElement(
-        cv2.MORPH_RECT, (max(3, width // 110), max(3, height // 110))
+        cv2.MORPH_RECT, (max(3, width // 35), max(3, height // 35))
     )
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, close_kernel)
     count, _, stats, _ = cv2.connectedComponentsWithStats(mask, 8)
@@ -364,11 +366,20 @@ def _detect_embedded_graphics(
             for item in candidates
         ):
             continue
+        graphic_crop = source.crop((left, top, right, bottom))
+        border_pixels = np.concatenate([
+            np.asarray(graphic_crop)[0, :, :],
+            np.asarray(graphic_crop)[-1, :, :],
+            np.asarray(graphic_crop)[:, 0, :],
+            np.asarray(graphic_crop)[:, -1, :],
+        ], axis=0)
+        white_background = float(np.median(border_pixels)) >= 238
         candidates.append({
             "kind": "graphic",
             "bbox": [left, top, right - left, bottom - top],
-            "image": source.crop((left, top, right, bottom)),
+            "image": graphic_crop,
             "edge_density": round(edge_density, 4),
+            "white_background": white_background,
         })
     candidates.sort(key=lambda item: (item["bbox"][1], item["bbox"][0]))
     return candidates
