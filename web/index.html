@@ -350,7 +350,7 @@ canvas{max-width:100%;max-height:100%;width:auto;height:auto;box-shadow:0 18px 5
      const payload=await response.json();if(!response.ok)throw Error(payload.detail||'Page boundary detection failed');
      imageWidth=payload.width;imageHeight=payload.height;corners=payload.corners.map(p=>[Number(p[0]),Number(p[1])]);
      await new Promise((resolve,reject)=>{if(image.complete&&image.naturalWidth)resolve();else{image.onload=resolve;image.onerror=reject}});
-     draw();status.textContent='Boundary detected · confidence '+Math.round(payload.confidence*100)+'%. Drag any corner to refine it.';
+     draw();status.textContent=payload.detected?'Boundary detected · confidence '+Math.round(payload.confidence*100)+'%. Drag any corner to refine it.':'No clear page edge detected. Provisional corners are placed near the image edges; drag all four handles to define the page.';
      apply.disabled=false;dialog.showModal();
    }catch(error){status.textContent=error.message;toast(error.message)}
    finally{openButton.disabled=false}
