@@ -166,10 +166,15 @@ Graphic grouping uses a capped morphology kernel on large scans to reduce accide
 - Reconstruction compositing changes only pixels inside the requested mask; pixels outside the selected rectangle remain byte-identical. Patch matching is most effective for repeated paper grain, repeated lines, tiles and other locally repeated textures. Unique patterns and large occlusions may still need manual cleanup.
 
 
+### Photoshop-style docked workspace
+
+- The editor places the tool palette in a collapsible left dock and document, transform, enhancement, history, export, OCR and selection properties in a collapsible right dock. Both panels can be expanded or collapsed independently.
+- The top menu bar groups File, Edit, Image, Select, Text & OCR and View commands. Menu actions trigger the same underlying editor controls, so keyboard shortcuts and existing workflows remain available.
+
 ### Automatic document deskew
 
 - Image and PDF-page working copies now estimate small scan tilt from long, near-horizontal line segments.
 - Rotation is applied only when at least six line segments agree on a small skew (0.35°–6°) with low angular dispersion. Images without strong document-line evidence retain their original orientation.
 - Deskew expands the output canvas instead of cropping page corners. The applied correction is reported in the `X-Deskew-Angle` response header and in the enhancement method.
 - Raster image uploads also use conservative four-corner page detection before deskew and HD enhancement. Rectification requires a dominant convex quadrilateral, sufficient page area and clear contrast against its surroundings; uncertain images are left unwarped. `X-Perspective-Correction` and `X-Perspective-Confidence` report the decision. PDF pages are not perspective-warped because they already have page geometry.
-- Perspective correction estimates a flat page plane. Curled pages, shadows crossing page edges, low-contrast boundaries, overlapping sheets and backgrounds with strong rectangular objects can still defeat detection; inspect the working copy against the source before editing or export.
+- Perspective correction estimates a flat page plane. Use **Image → Adjust page boundary** (or the right Document panel button) to open the original raster image with four draggable corner handles. Apply transforms the untouched upload using the adjusted quadrilateral; Cancel leaves the canvas unchanged, and Undo can revert an applied correction. If automatic detection is uncertain, provisional near-edge corners are provided for manual placement. Curled pages, shadows crossing page edges, low-contrast boundaries, overlapping sheets and backgrounds with strong rectangular objects can still defeat detection; inspect the working copy against the source before editing or export. Manual four-corner correction is raster-image only; PDF pages retain their native page geometry.
