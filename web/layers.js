@@ -224,6 +224,7 @@ function buildDistributionPreview(axis){
  return {axis,horizontal,gap,positions,ids:sorted.map(o=>o.id),createdAt:Date.now()};
 }
 function previewDistribution(axis){
+ layoutPresetPreview=null;
  const preview=buildDistributionPreview(axis);
  if(!preview){distributionPreview=null;render();return}
  distributionPreview=preview;
